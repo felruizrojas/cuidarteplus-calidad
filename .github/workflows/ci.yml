@@ -47,7 +47,7 @@ jobs:
 
       - name: Guardar reporte de Gitleaks
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-gitleaks
           path: reportes/
@@ -73,7 +73,7 @@ jobs:
 
       - name: Guardar reporte de Hadolint
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-hadolint
           path: reportes/
@@ -127,7 +127,7 @@ jobs:
 
       - name: Subir reportes de Jest
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-jest
           path: reportes/
@@ -208,7 +208,7 @@ jobs:
 
       - name: Guardar reportes de ZAP, Playwright y k6
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-sistema
           path: reportes/
@@ -293,7 +293,7 @@ jobs:
           python3 scripts/reportes/generar_html.py indice
 
       - name: Publicar todos los reportes HTML como un solo artefacto
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-html
           path: reportes/
