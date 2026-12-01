@@ -29,7 +29,7 @@ jobs:
     name: 1a · Secretos (Gitleaks)
     runs-on: ubuntu-24.04 # versión fija: Playwright 1.56 aún no soporta Ubuntu 26.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # revisa TODO el historial, no solo el último cambio
 
@@ -56,7 +56,7 @@ jobs:
     name: 1b · Dockerfiles (Hadolint)
     runs-on: ubuntu-24.04 # versión fija: Playwright 1.56 aún no soporta Ubuntu 26.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Partir sin los reportes versionados (se regeneran en esta ejecución)
         run: rm -rf reportes
@@ -89,7 +89,7 @@ jobs:
       # Si el secreto aún no existe, el análisis de SonarQube Cloud se omite
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # SonarQube necesita el historial completo
 
@@ -150,7 +150,7 @@ jobs:
     needs: [pruebas-codigo]
     runs-on: ubuntu-24.04 # versión fija: Playwright 1.56 aún no soporta Ubuntu 26.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Partir sin los reportes versionados (se regeneran en esta ejecución)
         run: rm -rf reportes
@@ -230,7 +230,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Preparar nombre del dueño en minúsculas
         run: echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
@@ -274,7 +274,7 @@ jobs:
       contents: read
       security-events: read # para leer las alertas de CodeQL
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Descargar los reportes de cada etapa
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
