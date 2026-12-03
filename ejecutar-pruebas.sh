@@ -24,6 +24,13 @@ registrar() { RESUMEN+=("$(printf '%-34s %s' "$1" "$2")"); }
 
 mkdir -p "$R"/{gitleaks,hadolint,jest,sonarqube,codeql,dependabot,zap,k6}
 
+# v2.0: todo el tráfico pasa por Nginx con TLS (la API en /api). Durante las pruebas automatizadas todas
+# las peticiones salen de la misma IP, por lo que se amplían los límites por IP (el bloqueo por cuenta
+# tras 5 intentos fallidos sigue activo y se prueba en CP-13).
+WEB="https://localhost:3334"
+export RATE_LIMIT_MAX=100000 LOGIN_RATE_LIMIT_MAX=100000
+[[ -f .env ]] || { cp .env.example .env; sed -i.bak "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/; s/^DOCUMENTOS_CLAVE=.*/DOCUMENTOS_CLAVE=$(openssl rand -hex 32)/" .env && rm -f .env.bak; }
+
 etapa "1/9 Gitleaks: secretos en el historial"
 docker run --rm -v "$RAIZ:/repo" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="*" \
   zricethezav/gitleaks:v8.21.2 git /repo --redact -v --report-format json --report-path /repo/reportes/gitleaks/gitleaks.json
@@ -32,8 +39,8 @@ $G gitleaks
 
 etapa "2/9 Hadolint: Dockerfiles"
 rc=0
-for d in BACKEND FRONTEND; do
-  docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --format json - < "$d/Dockerfile" > "$R/hadolint/$d.json" || rc=1
+for d in BACKEND FRONTEND infra/certificados; do
+  docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --format json - < "$d/Dockerfile" > "$R/hadolint/$(basename "$d").json" || rc=1
 done
 registrar "Hadolint" "exit $rc"
 $G hadolint
@@ -41,9 +48,8 @@ $G hadolint
 etapa "3/9 Cuidarte+ desde cero con Docker Compose"
 docker compose down -v >/dev/null 2>&1
 docker compose up -d --build --wait >/dev/null 2>&1 || docker compose up -d --wait
-for _ in $(seq 1 40); do
-  curl -sf -X POST http://localhost:4445/autenticacion/login -H "Content-Type: application/json" \
-    -d '{"nombre_usuario":"admin","password":"admin"}' >/dev/null && curl -sf http://localhost:3334 >/dev/null && break
+for _ in $(seq 1 60); do
+  curl -sfk "$WEB/api/salud" >/dev/null && curl -sfk "$WEB/login" >/dev/null && break
   sleep 2
 done
 docker compose ps
@@ -68,10 +74,10 @@ $G sonarqube cloud \
 etapa "6/9 OWASP ZAP: seguridad dinámica del sitio y de la API"
 chmod 777 "$R/zap"
 docker run --rm $RED -v "$R/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-  zap-baseline.py -t "http://$HOST:3334" -r zap-web.html -J zap-web.json -I
+  zap-baseline.py -t "https://$HOST:3334" -r zap-web.html -J zap-web.json -I
 registrar "OWASP ZAP (web)" "exit $?"
 docker run --rm $RED -v "$R/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-  zap-api-scan.py -t "http://$HOST:4445/openapi.json" -f openapi -O "http://$HOST:4445" -r zap-api.html -J zap-api.json -I
+  zap-api-scan.py -t "https://$HOST:3334/api/openapi.json" -f openapi -O "https://$HOST:3334/api" -r zap-api.html -J zap-api.json -I
 registrar "OWASP ZAP (API)" "exit $?"
 
 etapa "7/9 Playwright + axe-core: sistema, aceptación, seguridad, usabilidad y resiliencia"
@@ -81,13 +87,17 @@ registrar "Playwright + axe-core" "exit $?"
 etapa "8/9 k6: rendimiento (CP-06 y CP-15)"
 for s in cp06-crud cp15-concurrencia; do
   [[ "$s" == cp15-concurrencia && "$RAPIDO" == "--rapido" ]] && { registrar "k6 $s" "omitido (--rapido)"; continue; }
-  docker run --rm -i $RED -u "$(id -u):$(id -g)" -e BASE_URL="http://$HOST:4445" -e WEB_URL="http://$HOST:3334" \
+  # k6 se conecta a la red interna de Docker: mide la aplicación y no el reenvío de puertos de Docker Desktop
+  docker run --rm -i --network cuidarteplus-network -u "$(id -u):$(id -g)" -e BASE_URL="https://cuidarteplus-frontend-et/api" -e WEB_URL="https://cuidarteplus-frontend-et" \
     -e K6_WEB_DASHBOARD=true -e K6_WEB_DASHBOARD_EXPORT="/resultados/$s.html" -e RESUMEN="/resultados/$s-resumen.json" \
     -v "$RAIZ/pruebas-rendimiento:/scripts" -v "$R/k6:/resultados" grafana/k6:1.3.0 run --quiet "/scripts/$s.js" | tee "$R/k6/$s.txt"
   registrar "k6 $s" "exit ${PIPESTATUS[0]}"
 done
 
-etapa "9/9 CodeQL y Dependabot (GitHub) + índice"
+etapa "9/9 npm audit, CodeQL y Dependabot (GitHub) + índice"
+mkdir -p "$R/npm-audit"
+for p in BACKEND FRONTEND pruebas-e2e; do (cd "$p" && npm audit --package-lock-only --json > "$R/npm-audit/$p.json"); done
+$G npm-audit && registrar "npm audit" "generado"
 $G codeql && registrar "CodeQL" "generado"
 $G dependabot && registrar "Dependabot" "generado"
 $G indice

@@ -1,7 +1,7 @@
 // CP-14 · Auditoría de acciones críticas (RF-5.1)
 // Herramienta: Jest + Supertest + PostgreSQL real. Cada acción crítica debe dejar un registro con su autor.
 const { pool } = require("../../src/db");
-const { app, request, auth, sufijo, iniciarSesion, crearUsuario, crearPaciente, crearExamen, subirDocumento } = require("../apoyo");
+const { app, request, auth, sufijo, iniciarSesion, crearUsuario, crearPaciente, crearExamen, subirDocumento, iniciarSesionComo } = require("../apoyo");
 
 let tokenAdmin, tokenMedico, tokenPaciente, idAdmin, idMedico, desde;
 
@@ -12,9 +12,9 @@ async function registros(patron) {
 
 beforeAll(async () => {
   desde = (await pool.query("SELECT COALESCE(MAX(id),0) AS m FROM auditoria")).rows[0].m;
-  tokenAdmin = await iniciarSesion("admin", "admin");
-  tokenMedico = await iniciarSesion("medico", "medico");
-  tokenPaciente = await iniciarSesion("paciente", "paciente");
+  tokenAdmin = await iniciarSesionComo("admin");
+  tokenMedico = await iniciarSesionComo("medico");
+  tokenPaciente = await iniciarSesionComo("paciente");
   idAdmin = 1;
   idMedico = 2;
 
@@ -51,11 +51,11 @@ describe("CP-14 · Existe un registro por cada acción crítica", () => {
     expect((await registros(patron)).length).toBeGreaterThan(0);
   });
 
-  test.failing("CP-14 V11 · Queda auditada la eliminación de usuario (INC-06)", async () => {
+  test("CP-14 V11 · Queda auditada la eliminación de usuario — corregido v2.0 (INC-06)", async () => {
     expect((await registros("USUARIOS_ELIMINAR%")).length).toBeGreaterThan(0);
   });
 
-  test.failing("CP-14 V12 · Queda auditada la descarga de documento (INC-07)", async () => {
+  test("CP-14 V12 · Queda auditada la descarga de documento — corregido v2.0 (INC-07)", async () => {
     expect((await registros("%DESCARG%")).length).toBeGreaterThan(0);
   });
 });
@@ -67,7 +67,7 @@ describe("CP-14 · Autoría e inviolabilidad de la auditoría", () => {
     expect([idAdmin, idMedico]).toBeDefined();
   });
 
-  test.failing("CP-14 V14 · Un paciente no puede insertar registros de auditoría (INC-08)", async () => {
+  test("CP-14 V14 · Un paciente no puede insertar registros de auditoría — corregido v2.0 (INC-08)", async () => {
     const res = await request(app).post("/auditoria").set(auth(tokenPaciente)).send({ accion: "QA_REGISTRO_MANUAL" });
     expect([403, 404, 405]).toContain(res.status);
   });

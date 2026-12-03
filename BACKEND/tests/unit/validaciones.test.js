@@ -41,7 +41,7 @@ describe("RF-2.1 Autorregistro: correo y RUT", () => {
   test.each([
     ["con puntos y guion", "12.345.678-5", true],
     ["sin puntos", "12345678-5", true],
-    ["dígito verificador K", "16789456-K", true],
+    ["dígito verificador K", "13124567-K", true],
     ["sin guion", "123456785", false],
     ["con letras", "12A45678-5", false],
   ])("CN-09: RUT %s -> válido: %s", async (_caso, rut, esperado) => {
@@ -130,8 +130,8 @@ describe("RF-3.1 Registro de examen médico", () => {
 // falla. Jest la informa como aprobada mientras el defecto exista; cuando el
 // equipo lo corrija, Jest avisará para convertirla en una prueba normal.
 // ---------------------------------------------------------------------------
-describe("Defectos conocidos (pendientes de corrección)", () => {
-  test.failing("INC-01 / RF-2.2: un RUT con dígito verificador incorrecto debe rechazarse", async () => {
+describe("Regresión v2.0 · defectos corregidos", () => {
+  test("INC-01 / RF-2.2: un RUT con dígito verificador incorrecto debe rechazarse", async () => {
     const paciente = {
       rut: "11111111-2", // el dígito verificador correcto es 1
       primer_nombre: "Rosa",
@@ -143,7 +143,7 @@ describe("Defectos conocidos (pendientes de corrección)", () => {
     await expect(esValido(pacienteSchema, paciente)).resolves.toBe(false);
   });
 
-  test.failing("INC-02 / ERS 2.4: una contraseña de menos de 12 caracteres debe rechazarse", async () => {
+  test("INC-02 / ERS 2.4: una contraseña de menos de 12 caracteres debe rechazarse", async () => {
     const datos = { nombre_usuario: "rosa.munoz", password: "abc123", correo: "rosa@correo.cl" };
     await expect(esValido(registerSchema, datos)).resolves.toBe(false);
   });

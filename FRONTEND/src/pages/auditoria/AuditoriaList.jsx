@@ -1,18 +1,22 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { api } from "../../lib/api";
-import { Card, CardContent, Stack, Typography } from "@mui/material";
+import { Card, CardContent, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { MaterialReactTable } from "material-react-table";
 import { MRT_Localization_ES } from "material-react-table/locales/es";
 import HistoryIcon from "@mui/icons-material/History";
 import EventIcon from "@mui/icons-material/Event";
 
+// v2.0: la auditoría distingue acciones de los usuarios ("info") y alertas de seguridad ("alerta"):
+// accesos denegados, inicios de sesión fallidos, bloqueos de cuenta y uso de sesiones cerradas.
 export default function AuditoriaList() {
   const [items, setItems] = useState([]);
+  const [nivel, setNivel] = useState("todos");
 
   const load = useCallback(async () => {
-    const { data } = await api.get("/auditoria");
+    const { data } = await api.get("/auditoria", { params: nivel === "todos" ? {} : { nivel } });
     setItems(data || []);
-  }, []);
+  }, [nivel]);
 
   useEffect(() => {
     load();
@@ -40,9 +44,25 @@ export default function AuditoriaList() {
         Cell: ({ row }) => `#${row.original.id}`,
       },
       {
+        accessorKey: "nivel",
+        header: "Tipo",
+        size: 130,
+        Cell: ({ row }) =>
+          row.original.nivel === "alerta" ? (
+            <Chip icon={<WarningAmberIcon />} label="Alerta" color="warning" size="small" />
+          ) : (
+            <Chip label="Acción" size="small" variant="outlined" />
+          ),
+      },
+      {
         accessorKey: "accion",
         header: "Acción",
         size: 400,
+      },
+      {
+        accessorKey: "ip",
+        header: "IP de origen",
+        size: 150,
       },
       {
         accessorKey: "nombre_usuario",
@@ -86,6 +106,18 @@ export default function AuditoriaList() {
         </div>
       </div>
 
+      <ToggleButtonGroup
+        value={nivel}
+        exclusive
+        onChange={(_e, v) => v && setNivel(v)}
+        aria-label="Filtrar registros por tipo"
+        color="primary"
+      >
+        <ToggleButton value="todos">Todos</ToggleButton>
+        <ToggleButton value="info">Acciones</ToggleButton>
+        <ToggleButton value="alerta">Alertas de seguridad</ToggleButton>
+      </ToggleButtonGroup>
+
       {/* Tabla de auditoría */}
       <Card
         sx={{
@@ -100,10 +132,12 @@ export default function AuditoriaList() {
             enableColumnResizing={false}
             enablePagination
             enableBottomToolbar
-            enableTopToolbar={false}
+            enableTopToolbar
             enableDensityToggle={false}
             enableFullScreenToggle={false}
-            enableGlobalFilter={false}
+            enableGlobalFilter
+            positionGlobalFilter="left"
+            muiSearchTextFieldProps={{ placeholder: "Buscar en la auditoría (acción, usuario o IP)", sx: { minWidth: 360 }, inputProps: { "aria-label": "Buscar en la auditoría" } }}
             enableColumnFilters={false}
             enableHiding={false}
             layoutMode="grid"
@@ -113,6 +147,7 @@ export default function AuditoriaList() {
                 pageIndex: 0,
               },
               density: "comfortable",
+              showGlobalFilter: true,
             }}
             localization={MRT_Localization_ES}
             muiTablePaperProps={{

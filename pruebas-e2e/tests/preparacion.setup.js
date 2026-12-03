@@ -22,8 +22,8 @@ async function asegurarExamenes(api, tMedico, pacienteId) {
 
 setup("Preparar cuentas y exámenes ficticios", async () => {
   const api = await nuevaApi();
-  const tAdmin = await token(api, "admin", "admin");
-  const tMedico = await token(api, "medico", "medico");
+  const tAdmin = await token(api, "admin");
+  const tMedico = await token(api, "medico");
   expect(tAdmin && tMedico).toBeTruthy();
 
   // Cuentas de los escenarios de aceptación (CP-33 y CP-34)
@@ -35,7 +35,7 @@ setup("Preparar cuentas y exámenes ficticios", async () => {
 
   // Paciente ficticia Rosa Muñoz Tapia, 74 años (CP-32)
   if (!(await token(api, USUARIOS.rosa.usuario, CLAVE_QA))) {
-    await api.post("/autenticacion/registro", { data: { nombre_usuario: USUARIOS.rosa.usuario, password: CLAVE_QA, correo: "rosa.munoz@correo.cl", rut: "5.432.178-3" } });
+    await api.post("/autenticacion/registro", { data: { nombre_usuario: USUARIOS.rosa.usuario, password: CLAVE_QA, correo: "rosa.munoz@correo.cl", rut: "5.432.178-3", acepta_privacidad: true } });
   }
   const rosa = await (await api.get("/pacientes/buscar/rut/5432178-3", { headers: auth(tMedico) })).json();
   await api.put(`/pacientes/${rosa.id}`, { headers: auth(tMedico), data: { primer_nombre: "Rosa", apellido_paterno: "Muñoz", apellido_materno: "Tapia", fecha_nacimiento: "1952-03-15", sexo: "F" } });

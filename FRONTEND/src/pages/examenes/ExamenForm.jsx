@@ -29,6 +29,7 @@ import { useFormik } from "formik";
 import * as yup from "yup";
 import { useDropzone } from "react-dropzone";
 import { useAuth } from "../../hooks/useAuth";
+import { FORMATOS_ACEPTADOS, TEXTO_FORMATOS, MAX_ARCHIVOS, MAX_MB, describirRechazos, subirDocumentos, descargarDocumento } from "../../lib/documentos";
 
 const examenSchema = yup.object().shape({
   tipo_examen_medico_id: yup
@@ -45,7 +46,10 @@ const examenSchema = yup.object().shape({
   notas: yup.string().max(2000).optional(),
 });
 
-export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccionado }) {
+// v2.0: el examen se registra desde la ficha del paciente (prop pacienteId); el paciente ya no se elige
+// de una lista con todos los pacientes del sistema (NFR-USAB-4, minimización de datos).
+export default function ExamenForm({ onSuccess, examenId, pacienteId, pacienteIdPreseleccionado }) {
+  const pacienteFijo = pacienteId ?? pacienteIdPreseleccionado;
   const { role } = useAuth();
   const [loading, setLoading] = useState(false);
   const [tiposExamen, setTiposExamen] = useState([]);
@@ -58,7 +62,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
   const formik = useFormik({
     initialValues: {
       tipo_examen_medico_id: "",
-      paciente_id: "",
+      paciente_id: pacienteFijo || "",
       diagnosis: "",
       tratamiento: "",
       observaciones: "",
@@ -69,17 +73,18 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
       setLoading(true);
       try {
         let nuevoExamenId = examenId;
+        const { paciente_id, ...datosExamen } = values;
         if (examenId) {
-          await api.put(`/examenes/${examenId}`, values);
+          await api.put(`/examenes/${examenId}`, datosExamen);
           toast.success("Examen actualizado exitosamente");
         } else {
-          const { data } = await api.post("/examenes", values);
+          const { data } = await api.post(`/pacientes/${paciente_id}/examenes`, datosExamen);
           nuevoExamenId = data?.id;
           toast.success("Examen creado exitosamente");
 
           // Subir documentos pendientes si hay
           if (pendingFiles.length > 0 && nuevoExamenId) {
-            await uploadPendingFiles(nuevoExamenId, values.paciente_id);
+            await uploadPendingFiles(nuevoExamenId);
           }
         }
         formik.resetForm();
@@ -98,14 +103,12 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
       setLoadingData(true);
       const [tiposRes, pacientesRes] = await Promise.all([
         api.get("/tipo-examen"),
-        api.get("/pacientes"),
+        pacienteFijo ? Promise.resolve({ data: [] }) : api.get("/pacientes"),
       ]);
       setTiposExamen(tiposRes.data || []);
       setPacientes(pacientesRes.data || []);
-      
-      // Si hay un paciente preseleccionado y no estamos editando, establecerlo
-      if (pacienteIdPreseleccionado && !examenId) {
-        formik.setFieldValue("paciente_id", pacienteIdPreseleccionado);
+      if (pacienteFijo && !examenId) {
+        formik.setFieldValue("paciente_id", pacienteFijo);
       }
     } catch (error) {
       console.error("Error al cargar datos:", error);
@@ -142,47 +145,26 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
     }
   };
 
-  const uploadPendingFiles = async (examenIdToUse, pacienteId) => {
-    if (pendingFiles.length === 0 || !pacienteId) return;
-
-    const formData = new FormData();
-    pendingFiles.forEach((file) => {
-      formData.append("documentos", file);
-    });
-    formData.append("examen_medico_id", examenIdToUse);
-    formData.append("paciente_id", pacienteId);
-
+  const uploadPendingFiles = async (examenIdToUse) => {
+    if (pendingFiles.length === 0) return;
     setUploading(true);
     try {
-      await api.post("/documentos", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
-      toast.success("Documentos subidos exitosamente");
+      await subirDocumentos(examenIdToUse, pendingFiles);
+      toast.success(`${pendingFiles.length} documento(s) subido(s) correctamente`);
       setPendingFiles([]);
       if (examenIdToUse) {
         loadDocumentos();
       }
     } catch {
-      toast.error("Error al subir documentos");
+      // El interceptor muestra el motivo (formato no permitido, tamaño, etc.)
     } finally {
       setUploading(false);
     }
   };
 
-  const handleDownloadDocument = async (documentoId) => {
+  const handleDownloadDocument = async (documento) => {
     try {
-      const response = await api.get(`/documentos/${documentoId}`, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", `documento-${documentoId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      await descargarDocumento(documento);
     } catch {
       toast.error("Error al descargar documento");
     }
@@ -205,11 +187,15 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
     }
   };
 
-  const onDrop = async (acceptedFiles) => {
+  const onDrop = async (acceptedFiles, rechazos = []) => {
+    if (rechazos.length > 0) {
+      toast.error("Algunos archivos no se pueden subir", { description: describirRechazos(rechazos).join(" · "), duration: 8000 });
+    }
+    if (acceptedFiles.length === 0) return;
     // Si estamos creando un examen, guardar archivos en estado temporal
     if (!examenId) {
-      if (!formik.values.paciente_id) {
-        toast.error("Debe seleccionar un paciente primero");
+      if (pendingFiles.length + acceptedFiles.length > MAX_ARCHIVOS) {
+        toast.error(`Puede adjuntar como máximo ${MAX_ARCHIVOS} archivos por carga`);
         return;
       }
       setPendingFiles((prev) => [...prev, ...acceptedFiles]);
@@ -217,30 +203,14 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
       return;
     }
 
-    // Si estamos editando, subir directamente
-    if (!formik.values.paciente_id) {
-      toast.error("Debe seleccionar un paciente primero");
-      return;
-    }
-
-    const formData = new FormData();
-    acceptedFiles.forEach((file) => {
-      formData.append("documentos", file);
-    });
-    formData.append("examen_medico_id", examenId);
-    formData.append("paciente_id", formik.values.paciente_id);
-
+    // Si estamos editando, subir directamente todos los archivos en una sola operación
     setUploading(true);
     try {
-      await api.post("/documentos", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
-      toast.success("Documentos subidos exitosamente");
+      await subirDocumentos(examenId, acceptedFiles);
+      toast.success(`${acceptedFiles.length} documento(s) subido(s) correctamente`);
       loadDocumentos();
     } catch {
-      toast.error("Error al subir documentos");
+      // El interceptor muestra el motivo
     } finally {
       setUploading(false);
     }
@@ -252,9 +222,9 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
-    accept: {
-      "application/pdf": [".pdf"],
-    },
+    accept: FORMATOS_ACEPTADOS,
+    maxSize: MAX_MB * 1024 * 1024,
+    maxFiles: MAX_ARCHIVOS,
     multiple: true,
     disabled: uploading || loading,
   });
@@ -328,6 +298,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                   loadingText="Cargando tipos de examen..."
                 />
 
+                {!pacienteFijo && !examenId && (
                 <FormControl required>
                   <InputLabel>Paciente</InputLabel>
                   <Select
@@ -351,6 +322,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                     ))}
                   </Select>
                 </FormControl>
+                )}
 
                 <TextField
                   label="Diagnóstico"
@@ -432,7 +404,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                         sx={{ mb: 2 }}
                       >
                         {examenId
-                          ? "Sube las cartas múltiples de resultados de exámenes médicos"
+                          ? "Puede subir varios documentos de resultados a la vez"
                           : "Selecciona los documentos que deseas subir. Se subirán automáticamente al crear el examen."}
                       </Typography>
 
@@ -463,7 +435,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                           },
                         }}
                       >
-                        <input {...getInputProps()} />
+                        <input {...getInputProps()} aria-label="Seleccionar documentos del examen" data-testid="input-documentos" />
                         <UploadIcon
                           sx={{ fontSize: 48, color: "text.secondary", mb: 2 }}
                         />
@@ -482,7 +454,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                           color="text.secondary"
                           sx={{ mt: 1, display: "block" }}
                         >
-                          Solo se permiten archivos PDF (máximo 10MB por archivo)
+                          Formatos permitidos: {TEXTO_FORMATOS}. Hasta {MAX_ARCHIVOS} archivos de {MAX_MB} MB cada uno.
                         </Typography>
                       </Box>
 
@@ -591,7 +563,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteIdPreseleccion
                                     variant="outlined"
                                     startIcon={<VisibilityIcon />}
                                     onClick={() =>
-                                      handleDownloadDocument(doc.id)
+                                      handleDownloadDocument(doc)
                                     }
                                   >
                                     Ver Documento

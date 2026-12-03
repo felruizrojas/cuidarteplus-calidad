@@ -1,4 +1,17 @@
+# Cuidarte+ v2.0 · Orquestación de contenedores
+# - TLS en todas las comunicaciones (NFR-SEG-1): HTTPS en Nginx y SSL obligatorio en PostgreSQL.
+# - El backend y la base de datos no se publican hacia la red: la base solo escucha en 127.0.0.1
+#   (para las pruebas automatizadas) y la API se accede por https://localhost:<PORT_FRONTEND>/api.
+# - Healthchecks en todos los servicios (INC-41, INC-53) y respaldos programados (INC-33).
 services:
+  cuidarteplus-certificados:
+    build:
+      context: ./infra/certificados
+    container_name: cuidarteplus-certificados
+    volumes:
+      - certificados:/certificados
+    restart: "no"
+
   cuidarteplus-postgres-et:
     image: postgres:15-alpine
     container_name: cuidarteplus-postgres-et
@@ -7,17 +20,33 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-cuidarteplus}
       PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certificados/postgres/servidor.crt
+      - -c
+      - ssl_key_file=/certificados/postgres/servidor.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
     ports:
-      - "${PORT_POSTGRES:-15443}:5432"
+      - "127.0.0.1:${PORT_POSTGRES:-15443}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - certificados:/certificados:ro
       - ./BACKEND/sql/dump-cuidarteplus.sql:/tmp/dump-cuidarteplus.sql:ro
-      - ./BACKEND/sql/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+      - ./BACKEND/sql/init-db.sh:/docker-entrypoint-initdb.d/10-init-db.sh:ro
+      - ./infra/postgres-tls.sh:/docker-entrypoint-initdb.d/20-postgres-tls.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-cuidarteplus}"]
+      # "Sano" solo cuando terminó la carga de datos iniciales (INC-53), no apenas acepta conexiones
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-cuidarteplus} && psql -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-cuidarteplus} -tAc 'SELECT 1 FROM usuarios LIMIT 1' | grep -q 1"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 30
+    depends_on:
+      cuidarteplus-certificados:
+        condition: service_completed_successfully
     networks:
       - cuidarteplus-network
     restart: unless-stopped
@@ -31,16 +60,24 @@ services:
     environment:
       - PORT=4000
       - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@cuidarteplus-postgres-et:5432/${POSTGRES_DB:-cuidarteplus}
+      - DATABASE_SSL=true
       - NODE_ENV=${NODE_ENV:-production}
-      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
-      - FRONTEND_URL=http://localhost:${PORT_FRONTEND:-3333}
-    ports:
-      - "${PORT_BACKEND:-4445}:4000"
+      - JWT_SECRET=${JWT_SECRET:?Defina JWT_SECRET en el archivo .env (ver .env.example)}
+      - DOCUMENTOS_CLAVE=${DOCUMENTOS_CLAVE:?Defina DOCUMENTOS_CLAVE en el archivo .env (ver .env.example)}
+      - FRONTEND_URL=https://localhost:${PORT_FRONTEND:-3334}
+      - TRUST_PROXY=true
+      # Procesos de Node que atienden la API (módulo cluster); el pool de cada uno es de 10 conexiones
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-4}
+      - DATABASE_POOL_MAX=10
+      - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-1000}
+      - LOGIN_RATE_LIMIT_MAX=${LOGIN_RATE_LIMIT_MAX:-20}
+    expose:
+      - "4000"
     depends_on:
       cuidarteplus-postgres-et:
         condition: service_healthy
     volumes:
-      - ./BACKEND/uploads:/app/uploads
+      - documentos:/app/uploads
     networks:
       - cuidarteplus-network
     restart: unless-stopped
@@ -49,23 +86,59 @@ services:
     build:
       context: ./FRONTEND
       dockerfile: Dockerfile
-      args:
-        VITE_API_URL: "http://localhost:${PORT_BACKEND:-4445}"
     container_name: cuidarteplus-frontend-et
     hostname: cuidarteplus-web
+    environment:
+      - PUERTO_HTTPS_PUBLICO=${PORT_FRONTEND:-3334}
     ports:
-      - "${PORT_FRONTEND:-3333}:80"
+      - "${PORT_FRONTEND:-3334}:443"
+      - "${PORT_FRONTEND_HTTP:-3333}:80"
+    volumes:
+      - certificados:/certificados:ro
     depends_on:
-      - cuidarteplus-backend-et
+      cuidarteplus-backend-et:
+        condition: service_healthy
+    networks:
+      - cuidarteplus-network
+    restart: unless-stopped
+
+  cuidarteplus-respaldo:
+    image: postgres:15-alpine
+    container_name: cuidarteplus-respaldo
+    entrypoint: ["/usr/local/bin/respaldar"]
+    environment:
+      PGHOST: cuidarteplus-postgres-et
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-cuidarteplus}
+      RESPALDO_INTERVALO_HORAS: ${RESPALDO_INTERVALO_HORAS:-24}
+      RESPALDO_RETENCION: ${RESPALDO_RETENCION:-7}
+    volumes:
+      - respaldos:/respaldos
+      - documentos:/documentos:ro
+      - ./infra/respaldos/respaldar.sh:/usr/local/bin/respaldar:ro
+      - ./infra/respaldos/restaurar.sh:/usr/local/bin/restaurar:ro
+    healthcheck:
+      # Sano cuando existe al menos un respaldo completo con su suma de verificación
+      test: ["CMD-SHELL", "ls /respaldos/*/SHA256SUMS >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      cuidarteplus-postgres-et:
+        condition: service_healthy
     networks:
       - cuidarteplus-network
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  documentos:
+  certificados:
+  respaldos:
 
 networks:
   cuidarteplus-network:
     driver: bridge
     name: cuidarteplus-network
-

@@ -2,38 +2,15 @@
 // Verifican que la API, la validación, la seguridad (JWT y roles) y la base de datos
 // PostgreSQL funcionen bien JUNTAS. Requieren la base de datos encendida:
 //   docker compose up -d cuidarteplus-postgres-et
-const request = require("supertest");
-const app = require("../../src/app");
 const { pool } = require("../../src/db");
-
-const sufijo = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-
-// Dígito verificador de un RUT chileno (módulo 11)
-function dv(numero) {
-  let suma = 0;
-  let factor = 2;
-  for (const d of String(numero).split("").reverse()) {
-    suma += Number(d) * factor;
-    factor = factor === 7 ? 2 : factor + 1;
-  }
-  const r = 11 - (suma % 11);
-  return r === 11 ? "0" : r === 10 ? "K" : String(r);
-}
-const numeroAleatorio = () => 10000000 + Math.floor(Math.random() * 8999999);
-const rutValido = () => { const n = numeroAleatorio(); return `${n}-${dv(n)}`; };
-const rutConDvIncorrecto = () => { const n = numeroAleatorio(); return `${n}-${dv(n) === "0" ? "1" : "0"}`; };
-
-async function iniciarSesion(usuario, clave) {
-  const res = await request(app).post("/autenticacion/login").send({ nombre_usuario: usuario, password: clave });
-  return res.body.token;
-}
+const { app, request, sufijo, rutValido, rutConDvIncorrecto, CUENTAS, iniciarSesionComo } = require("../apoyo");
 
 async function crearUsuarioDePrueba(tokenAdmin) {
   const id = sufijo();
   const res = await request(app)
     .post("/usuarios")
     .set("Authorization", `Bearer ${tokenAdmin}`)
-    .send({ nombre_usuario: `prueba${id}`, contrasena_hash: "Clave-Prueba-2026!", correo: `prueba${id}@test.cl`, rol_id: 3 });
+    .send({ nombre_usuario: `prueba${id}`, contrasena_hash: "Clave-Prueba-2026!x", correo: `prueba${id}@test.cl`, rol_id: 3 });
   return res.body;
 }
 
@@ -42,9 +19,9 @@ let tokenMedico;
 let tokenPaciente;
 
 beforeAll(async () => {
-  tokenAdmin = await iniciarSesion("admin", "admin");
-  tokenMedico = await iniciarSesion("medico", "medico");
-  tokenPaciente = await iniciarSesion("paciente", "paciente");
+  tokenAdmin = await iniciarSesionComo("admin");
+  tokenMedico = await iniciarSesionComo("medico");
+  tokenPaciente = await iniciarSesionComo("paciente");
 });
 
 afterAll(async () => {
@@ -53,7 +30,7 @@ afterAll(async () => {
 
 describe("RF-1 Autenticación y sesión", () => {
   test("Credenciales correctas -> 200 y entrega un token JWT", async () => {
-    const res = await request(app).post("/autenticacion/login").send({ nombre_usuario: "admin", password: "admin" });
+    const res = await request(app).post("/autenticacion/login").send({ nombre_usuario: CUENTAS.admin[0], password: CUENTAS.admin[1] });
     expect(res.status).toBe(200);
     expect(res.body.token.split(".")).toHaveLength(3);
   });
@@ -87,7 +64,7 @@ describe("RF-2.1 Autorregistro con rol paciente por defecto", () => {
     const id = sufijo();
     const res = await request(app)
       .post("/autenticacion/registro")
-      .send({ nombre_usuario: `rosa${id}`, password: "Clave-Segura-2026", correo: `rosa${id}@correo.cl` });
+      .send({ nombre_usuario: `rosa${id}`, password: "Clave-Segura-2026!", correo: `rosa${id}@correo.cl`, acepta_privacidad: true });
     expect(res.status).toBe(201);
     const roles = await pool.query(
       "SELECT r.nombre FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.usuario_id = $1",
@@ -96,15 +73,15 @@ describe("RF-2.1 Autorregistro con rol paciente por defecto", () => {
     expect(roles.rows.map((r) => r.nombre)).toEqual(["paciente"]);
   });
 
-  test("Usuario o correo duplicado -> 400", async () => {
+  test("Usuario o correo duplicado -> 409 (conflicto)", async () => {
     const res = await request(app)
       .post("/autenticacion/registro")
-      .send({ nombre_usuario: "admin", password: "Clave-Segura-2026", correo: "otro@correo.cl" });
-    expect(res.status).toBe(400);
+      .send({ nombre_usuario: "admin", password: "Clave-Segura-2026!", correo: "otro@correo.cl", acepta_privacidad: true });
+    expect(res.status).toBe(409);
   });
 });
 
-describe("RF-2.2 / RF-2.4 / RB-3 Gestión de pacientes por rol", () => {
+describe("RF-2.3 / RF-2.5 / RB-3 Gestión de pacientes por rol", () => {
   test("Sin token no se pueden listar pacientes -> 401", async () => {
     const res = await request(app).get("/pacientes");
     expect(res.status).toBe(401);
@@ -114,6 +91,16 @@ describe("RF-2.2 / RF-2.4 / RB-3 Gestión de pacientes por rol", () => {
     const res = await request(app).get("/pacientes").set("Authorization", `Bearer ${tokenMedico}`);
     expect(res.status).toBe(200);
     expect(res.body.length).toBeGreaterThanOrEqual(7);
+  });
+
+  test("El listado de pacientes está paginado (20 por defecto, máx. 200) e informa el total en X-Total-Count", async () => {
+    const res = await request(app).get("/pacientes").query({ pagina: 1, por_pagina: 5 }).set("Authorization", `Bearer ${tokenMedico}`);
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBeLessThanOrEqual(5);
+    expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(res.body.length);
+    const porDefecto = await request(app).get("/pacientes").set("Authorization", `Bearer ${tokenMedico}`);
+    expect(porDefecto.body.length).toBeLessThanOrEqual(20);
+    expect((await request(app).get("/pacientes").query({ por_pagina: 500 }).set("Authorization", `Bearer ${tokenMedico}`)).status).toBe(400);
   });
 
   test("El paciente NO puede listar a todos los pacientes -> 403 (RB-1)", async () => {
@@ -145,7 +132,7 @@ describe("RF-2.2 / RF-2.4 / RB-3 Gestión de pacientes por rol", () => {
   });
 });
 
-describe("RF-2.5 / RF-2.6 Administración de usuarios", () => {
+describe("RF-2.6 / RF-2.7 Administración de usuarios", () => {
   test("El administrador lista los usuarios -> 200", async () => {
     const res = await request(app).get("/usuarios").set("Authorization", `Bearer ${tokenAdmin}`);
     expect(res.status).toBe(200);
@@ -192,7 +179,7 @@ describe("RF-5.1 Auditoría", () => {
 // Son pruebas normales: deben pasar. Quedan como pruebas de REGRESIÓN.
 // ---------------------------------------------------------------------------
 describe("NFR-SEG-4 / RB-2 Solo un administrador gestiona usuarios", () => {
-  test("DEF-01 (INC-24): sin token NO se puede eliminar un usuario -> 401", async () => {
+  test("DEF-01: sin token NO se puede eliminar un usuario -> 401 — corregido (INC-24)", async () => {
     const victima = await crearUsuarioDePrueba(tokenAdmin);
     const res = await request(app).delete(`/usuarios/${victima.id}`);
     expect(res.status).toBe(401);
@@ -200,37 +187,39 @@ describe("NFR-SEG-4 / RB-2 Solo un administrador gestiona usuarios", () => {
     expect(sigue.rows).toHaveLength(1);
   });
 
-  test("DEF-01 (INC-24): un médico NO puede eliminar usuarios -> 403", async () => {
+  test("DEF-01: un médico NO puede eliminar usuarios -> 403 — corregido (INC-24)", async () => {
     const victima = await crearUsuarioDePrueba(tokenAdmin);
     const res = await request(app).delete(`/usuarios/${victima.id}`).set("Authorization", `Bearer ${tokenMedico}`);
     expect(res.status).toBe(403);
   });
 
-  test("DEF-02 (INC-22): un paciente NO puede crear un usuario administrador -> 403", async () => {
+  test("DEF-02: un paciente NO puede crear un usuario administrador -> 403 — corregido (INC-22)", async () => {
     const id = sufijo();
     const res = await request(app)
       .post("/usuarios")
       .set("Authorization", `Bearer ${tokenPaciente}`)
-      .send({ nombre_usuario: `intruso${id}`, contrasena_hash: "Intruso-2026!", correo: `intruso${id}@test.cl`, rol_id: 1 });
+      .send({ nombre_usuario: `intruso${id}`, contrasena_hash: "Intruso-2026!#x", correo: `intruso${id}@test.cl`, rol_id: 1 });
     expect(res.status).toBe(403);
   });
 });
 
 // ---------------------------------------------------------------------------
-// DEFECTOS CONOCIDOS (registrados en el informe, pendientes de corrección).
+// Defectos de la Ev3 corregidos en la v2.0: quedan como pruebas de REGRESIÓN.
 // ---------------------------------------------------------------------------
-describe("Defectos conocidos (pendientes de corrección)", () => {
-  test.failing("INC-29 / NFR-SEG-2: la contraseña debe almacenarse con hash (bcrypt), no en texto plano", async () => {
+describe("Regresión v2.0 · defectos corregidos", () => {
+  test("INC-29 / NFR-SEG-2: la contraseña se almacena con hash bcrypt, no en texto plano", async () => {
     const fila = await pool.query("SELECT contrasena FROM usuarios WHERE nombre_usuario = 'admin'");
     expect(fila.rows[0].contrasena).toMatch(/^\$2[aby]\$/);
   });
 
-  test.failing("INC-18 / RF-1.2: debe existir el cierre de sesión con revocación del token", async () => {
-    const res = await request(app).post("/autenticacion/logout").set("Authorization", `Bearer ${tokenAdmin}`);
+  test("INC-18 / RF-1.2: existe el cierre de sesión con revocación del token", async () => {
+    const token = await iniciarSesionComo("admin");
+    const res = await request(app).post("/autenticacion/logout").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
+    expect((await request(app).get("/usuarios").set("Authorization", `Bearer ${token}`)).status).toBe(401);
   });
 
-  test.failing("INC-09 / RF-2.2: la API debe rechazar un RUT con dígito verificador incorrecto", async () => {
+  test("INC-09 / RF-2.3: la API rechaza un RUT con dígito verificador incorrecto", async () => {
     const res = await request(app)
       .post("/pacientes")
       .set("Authorization", `Bearer ${tokenMedico}`)
@@ -245,17 +234,21 @@ describe("Defectos conocidos (pendientes de corrección)", () => {
     expect(res.status).toBe(400);
   });
 
-  test.failing("INC-13 / RF-2.7: el administrador elimina un usuario -> 200 (hoy responde 500 y no queda auditado)", async () => {
+  test("INC-13 / RF-2.8: el administrador elimina un usuario -> 200, eliminación lógica y auditada", async () => {
     const victima = await crearUsuarioDePrueba(tokenAdmin);
     const res = await request(app).delete(`/usuarios/${victima.id}`).set("Authorization", `Bearer ${tokenAdmin}`);
     expect(res.status).toBe(200);
+    const fila = await pool.query("SELECT eliminado_en FROM usuarios WHERE id = $1", [victima.id]);
+    expect(fila.rows[0].eliminado_en).not.toBeNull();
+    const audit = await pool.query("SELECT 1 FROM auditoria WHERE accion LIKE $1", [`USUARIOS_ELIMINAR:%usuario ID ${victima.id} %`]);
+    expect(audit.rows).toHaveLength(1);
   });
 
-  test.failing("INC-08 / RF-5.1: un paciente NO debe poder insertar registros de auditoría", async () => {
+  test("INC-08 / RF-5.1: nadie puede insertar registros de auditoría (la ruta ya no existe)", async () => {
     const res = await request(app)
       .post("/auditoria")
       .set("Authorization", `Bearer ${tokenPaciente}`)
       .send({ accion: "registro falso" });
-    expect(res.status).toBe(403);
+    expect([403, 404, 405]).toContain(res.status);
   });
 });

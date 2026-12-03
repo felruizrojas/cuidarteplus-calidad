@@ -1,11 +1,11 @@
 // CP-05 · Sesión JWT, logout y revocación (NFR-SEG-9, RF-1.2)
 // Herramienta: Jest + Supertest.
 const { pool } = require("../../src/db");
-const { app, request, auth, iniciarSesion } = require("../apoyo");
+const { app, request, auth, iniciarSesion, iniciarSesionComo } = require("../apoyo");
 
 let token;
 beforeAll(async () => {
-  token = await iniciarSesion("medico", "medico");
+  token = await iniciarSesionComo("medico");
 });
 afterAll(() => pool.end());
 
@@ -17,22 +17,22 @@ describe("CP-05 · Sesión JWT, logout y revocación", () => {
     expect(res.status).toBe(200);
   });
 
-  test.failing("CP-05 V02 · La vigencia del token es corta (≤ 15 minutos) (INC-18)", () => {
+  test("CP-05 V02 · La vigencia del token es corta (≤ 15 minutos) — corregido v2.0 (INC-18)", () => {
     const { iat, exp } = decodificar(token);
     expect((exp - iat) / 60).toBeLessThanOrEqual(15);
   });
 
-  test.failing("CP-05 V03 · Existe el endpoint de cierre de sesión (logout) (INC-18)", async () => {
+  test("CP-05 V03 · Existe el endpoint de cierre de sesión (logout) — corregido v2.0 (INC-18)", async () => {
     const res = await request(app).post("/autenticacion/logout").set(auth(token));
     expect(res.status).not.toBe(404);
   });
 
-  test.failing("CP-05 V04 · Existe el endpoint de renovación (refresh) (INC-18)", async () => {
+  test("CP-05 V04 · Existe el endpoint de renovación (refresh) — corregido v2.0 (INC-18)", async () => {
     const res = await request(app).post("/autenticacion/refresh").set(auth(token));
     expect(res.status).not.toBe(404);
   });
 
-  test.failing("CP-05 V05 · Tras el logout el token se rechaza (401) (INC-18)", async () => {
+  test("CP-05 V05 · Tras el logout el token se rechaza (401) — corregido v2.0 (INC-18)", async () => {
     await request(app).post("/autenticacion/logout").set(auth(token));
     const res = await request(app).get("/pacientes").set(auth(token));
     expect(res.status).toBe(401);

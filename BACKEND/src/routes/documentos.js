@@ -1,286 +1,163 @@
+// Documentos de exámenes médicos (RF-3.2, RF-3.3, RF-4.2 a RF-4.4, RF-5.1).
+// v2.0:
+// - Carga de VARIOS archivos por examen en una sola operación (ERS v2.0, apartado 2.2).
+// - Formatos PDF, DOC/DOCX, PPT/PPTX, JPG y PNG verificados por su firma (INC-10); un formato no
+//   permitido responde 415 con los formatos aceptados (INC-11), nunca un error 500.
+// - Storage interno cifrado con referencia en la BD (INC-05) y descarga auditada (INC-07, INC-16).
+// - Se eliminó la ruta pública /files/documentos que servía archivos sin autenticación.
 const express = require("express");
 const multer = require("multer");
+const config = require("../config");
 const { pool } = require("../db");
-const jwt = require("jsonwebtoken");
+const { validarIds } = require("../middleware/validarId");
+const { ruta, ErrorHttp } = require("../middleware/errores");
+const { autenticar, autorizar } = require("../middleware/auth");
+const almacen = require("../documentos/almacen");
+const { obtenerExamen } = require("../servicios/clinico");
+const { registrarAuditoria, registrarAlerta } = require("../auditoria");
+
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || "inseguro";
+validarIds(router, "id", "examen_id");
+router.use(autenticar);
 
-// Configurar multer para almacenar en memoria
-const upload = multer({
+const recibirArchivos = multer({
   storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB
-  },
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype === "application/pdf") {
-      cb(null, true);
-    } else {
-      cb(new Error("Solo se permiten archivos PDF"), false);
-    }
-  },
-});
+  limits: { fileSize: config.documentos.maxBytes, files: config.documentos.maxArchivos, fields: 10, parts: config.documentos.maxArchivos + 10 },
+}).array("documentos", config.documentos.maxArchivos);
 
-function getUserFromAuthHeader(req) {
-  const auth = req.headers.authorization || "";
-  if (!auth.startsWith("Bearer ")) return null;
-  try {
-    const token = auth.substring(7);
-    return jwt.verify(token, JWT_SECRET);
-  } catch {
-    return null;
-  }
-}
-
-function requireRole(req, allowedRoles) {
-  const authUser = getUserFromAuthHeader(req);
-  if (!authUser) {
-    return Promise.resolve({ error: "No autorizado", status: 401 });
-  }
-  
-  return pool.query(
-    `SELECT r.nombre 
-     FROM usuario_roles ur
-     JOIN roles r ON r.id = ur.rol_id
-     WHERE ur.usuario_id = $1`,
-    [authUser.usuarioId]
-  ).then(result => {
-    const userRoles = result.rows.map(r => r.nombre);
-    const hasRole = allowedRoles.some(role => userRoles.includes(role));
-    if (!hasRole) {
-      return { error: "No autorizado", status: 403 };
+// Traduce los errores de multer (tamaño, cantidad de archivos) a respuestas claras
+function cargarArchivos(req, res, next) {
+  recibirArchivos(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const mensajes = {
+        LIMIT_FILE_SIZE: [413, "Archivo demasiado grande", `Cada archivo puede pesar como máximo ${config.documentos.maxBytes / 1024 / 1024} MB`],
+        LIMIT_FILE_COUNT: [400, "Demasiados archivos", `Puede subir como máximo ${config.documentos.maxArchivos} archivos a la vez`],
+        LIMIT_UNEXPECTED_FILE: [400, "Campo inesperado", `Los archivos deben enviarse en el campo "documentos" (máximo ${config.documentos.maxArchivos})`],
+      };
+      const [status, error, glosa] = mensajes[err.code] || [400, "Carga inválida", "No fue posible procesar los archivos enviados"];
+      return res.status(status).json({ error, glosa });
     }
-    return { authUser, userRoles };
-  }).catch(err => {
-    return { error: "Error al verificar roles", status: 500 };
+    next(err);
   });
 }
 
-// Subir documentos de examen (médico y admin)
-router.post("/", upload.array("documentos", 10), async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["medico", "admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-    const { authUser } = authCheck;
+const SELECT_DOC = `
+  SELECT de.id, de.examen_medico_id, de.paciente_id, de.nombre_archivo, de.tipo_mime, de.tamano_bytes, de.created_at
+    FROM documentos_examen de
+    JOIN examen_medico em ON em.id = de.examen_medico_id AND em.eliminado_en IS NULL
+    JOIN pacientes p ON p.id = em.paciente_id AND p.eliminado_en IS NULL
+   WHERE de.eliminado_en IS NULL`;
 
-    const { examen_medico_id, paciente_id } = req.body;
+// Subir uno o varios documentos a un examen (médico y administrador)
+router.post(
+  "/",
+  autorizar("DOCUMENTOS_SUBIR"),
+  cargarArchivos,
+  ruta(async (req, res) => {
+    const examenId = String(req.body.examen_medico_id ?? "");
+    if (!/^[1-9]\d{0,17}$/.test(examenId)) throw new ErrorHttp(400, "Error de validación", "examen_medico_id es requerido y debe ser un número entero positivo");
+    if (!req.files || req.files.length === 0) throw new ErrorHttp(400, "Error de validación", "Debe adjuntar al menos un documento");
 
-    if (!examen_medico_id || !paciente_id) {
-      return res.status(400).json({
-        error: "Error de validación",
-        glosa: "examen_medico_id y paciente_id son requeridos",
-      });
-    }
-
-    if (!req.files || req.files.length === 0) {
-      return res.status(400).json({
-        error: "Error de validación",
-        glosa: "Debe subir al menos un documento",
-      });
+    const examen = await obtenerExamen(req, examenId);
+    // El paciente del documento siempre es el del examen (no se confía en un paciente_id enviado por el cliente)
+    if (req.body.paciente_id !== undefined && String(req.body.paciente_id) !== String(examen.paciente_id)) {
+      throw new ErrorHttp(400, "Error de validación", "El paciente indicado no corresponde al examen");
     }
 
-    const documentos = [];
-    for (const file of req.files) {
-      const result = await pool.query(
-        `INSERT INTO documentos_examen (
-          examen_medico_id, paciente_id, documento, nombre_archivo
-        ) VALUES ($1, $2, $3, $4) RETURNING id, nombre_archivo, created_at`,
-        [examen_medico_id, paciente_id, file.buffer, file.originalname]
-      );
-      documentos.push(result.rows[0]);
-    }
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `DOCUMENTOS_CREAR: subió ${documentos.length} documento(s) para examen ID ${examen_medico_id}`,
-      ]
-    );
-
-    res.status(201).json({ documentos });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al subir documentos",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Obtener documentos de un examen (médico, admin y paciente)
-router.get("/examen/:examen_id", async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
+    const rechazados = req.files.filter((f) => !almacen.detectarFormato(f.originalname, f.buffer)).map((f) => almacen.nombreSeguro(f.originalname));
+    if (rechazados.length > 0) {
+      await registrarAlerta({ usuarioId: req.usuario.id, accion: `DOCUMENTOS_RECHAZADOS: formato no permitido en examen ID ${examenId} (${rechazados.join(", ").slice(0, 200)})`, req });
+      throw new ErrorHttp(415, "Formato no permitido", `Solo se aceptan documentos ${almacen.DESCRIPCION_FORMATOS}. Archivos rechazados: ${rechazados.join(", ")}`, {
+        rechazados,
+        formatos_permitidos: almacen.EXTENSIONES_PERMITIDAS,
       });
     }
 
-    // Verificar roles
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map(r => r.nombre);
-
-    // Si es paciente, verificar que el examen sea suyo
-    if (userRoles.includes("paciente")) {
-      const examenResult = await pool.query(
-        `SELECT em.paciente_id, p.usuario_id 
-         FROM examen_medico em
-         JOIN pacientes p ON p.id = em.paciente_id
-         WHERE em.id = $1`,
-        [req.params.examen_id]
-      );
-      if (examenResult.rows.length === 0 || 
-          examenResult.rows[0].usuario_id !== authUser.usuarioId) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "Solo puede ver sus propios documentos",
-        });
+    const guardados = [];
+    const cliente = await pool.connect();
+    try {
+      await cliente.query("BEGIN");
+      const documentos = [];
+      for (const archivo of req.files) {
+        const formato = almacen.detectarFormato(archivo.originalname, archivo.buffer);
+        const archivoGuardado = await almacen.guardar(archivo.buffer);
+        guardados.push(archivoGuardado.referencia);
+        const { rows } = await cliente.query(
+          `INSERT INTO documentos_examen (examen_medico_id, paciente_id, nombre_archivo, ruta_archivo, tipo_mime, tamano_bytes, hash_sha256, subido_por)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id, examen_medico_id, paciente_id, nombre_archivo, tipo_mime, tamano_bytes, created_at`,
+          [examen.id, examen.paciente_id, almacen.nombreSeguro(archivo.originalname), archivoGuardado.referencia, formato.mime, archivoGuardado.tamano, archivoGuardado.hash, req.usuario.id]
+        );
+        documentos.push(rows[0]);
       }
-    } else if (!userRoles.includes("medico") && !userRoles.includes("admin")) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para realizar esta acción",
-      });
+      await registrarAuditoria(
+        { usuarioId: req.usuario.id, accion: `DOCUMENTOS_CREAR: subió ${documentos.length} documento(s) (${documentos.map((d) => `ID ${d.id}`).join(", ")}) al examen ID ${examen.id}`, req },
+        cliente
+      );
+      await cliente.query("COMMIT");
+      res.status(201).json({ documentos });
+    } catch (err) {
+      await cliente.query("ROLLBACK");
+      await Promise.all(guardados.map((r) => almacen.eliminarArchivo(r))); // no quedan archivos huérfanos
+      throw err;
+    } finally {
+      cliente.release();
     }
+  })
+);
 
-    const result = await pool.query(
-      `SELECT id, nombre_archivo, created_at
-       FROM documentos_examen
-       WHERE examen_medico_id = $1
-       ORDER BY created_at DESC`,
-      [req.params.examen_id]
-    );
+// Listar los documentos de un examen (el paciente, solo de sus exámenes)
+router.get(
+  "/examen/:examen_id",
+  autorizar("DOCUMENTOS_DESCARGAR"),
+  ruta(async (req, res) => {
+    await obtenerExamen(req, req.params.examen_id);
+    const { rows } = await pool.query(`${SELECT_DOC} AND de.examen_medico_id = $1 ORDER BY de.created_at DESC, de.id DESC`, [req.params.examen_id]);
+    res.json(rows);
+  })
+);
 
-    res.json(result.rows);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al obtener documentos",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Descargar documento (médico, admin y paciente)
-router.get("/:id", async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Verificar roles
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map(r => r.nombre);
-
-    // Obtener documento
-    const docResult = await pool.query(
-      `SELECT de.*, em.paciente_id, p.usuario_id
-       FROM documentos_examen de
-       JOIN examen_medico em ON em.id = de.examen_medico_id
-       JOIN pacientes p ON p.id = em.paciente_id
-       WHERE de.id = $1`,
+// Descargar un documento (auditado). El paciente solo puede descargar los de sus exámenes (RF-4.2)
+router.get(
+  "/:id",
+  autorizar("DOCUMENTOS_DESCARGAR"),
+  ruta(async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT de.id, de.examen_medico_id, de.nombre_archivo, de.ruta_archivo, de.tipo_mime, de.hash_sha256
+         FROM documentos_examen de
+         JOIN examen_medico em ON em.id = de.examen_medico_id AND em.eliminado_en IS NULL
+        WHERE de.id = $1 AND de.eliminado_en IS NULL`,
       [req.params.id]
     );
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El documento no existe");
+    const documento = rows[0];
+    await obtenerExamen(req, documento.examen_medico_id); // aplica la regla de propiedad del paciente
 
-    if (docResult.rows.length === 0) {
-      return res.status(404).json({ error: "No encontrado" });
-    }
+    const contenido = await almacen.leer(documento.ruta_archivo);
+    await registrarAuditoria({ usuarioId: req.usuario.id, accion: `DOCUMENTOS_DESCARGAR: descargó documento ID ${documento.id} del examen ID ${documento.examen_medico_id}`, req });
 
-    const documento = docResult.rows[0];
+    res.setHeader("Content-Type", documento.tipo_mime || "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(documento.nombre_archivo)}`);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(contenido);
+  })
+);
 
-    // Si es paciente, verificar que el documento sea suyo
-    if (userRoles.includes("paciente")) {
-      if (documento.usuario_id !== authUser.usuarioId) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "Solo puede ver sus propios documentos",
-        });
-      }
-    } else if (!userRoles.includes("medico") && !userRoles.includes("admin")) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-
-    // Todos los documentos son PDF
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${documento.nombre_archivo}"`
-    );
-    res.send(documento.documento);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al descargar documento",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Eliminar documento (solo admin)
-router.delete("/:id", async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-    const { authUser } = authCheck;
-
-    const result = await pool.query(
-      "DELETE FROM documentos_examen WHERE id=$1 RETURNING *",
+// Eliminar un documento: lógica, auditada (médico y administrador, RF-3.3)
+router.delete(
+  "/:id",
+  autorizar("DOCUMENTOS_ELIMINAR"),
+  ruta(async (req, res) => {
+    const { rows } = await pool.query(
+      "UPDATE documentos_examen SET eliminado_en = NOW() WHERE id = $1 AND eliminado_en IS NULL RETURNING id, examen_medico_id",
       [req.params.id]
     );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `DOCUMENTOS_ELIMINAR: eliminó documento ID ${req.params.id}`,
-      ]
-    );
-
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El documento no existe");
+    await registrarAuditoria({ usuarioId: req.usuario.id, accion: `DOCUMENTOS_ELIMINAR: eliminó (lógicamente) documento ID ${req.params.id} del examen ID ${rows[0].examen_medico_id}`, req });
     res.json({ deleted: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al eliminar documento",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
+  })
+);
 
 module.exports = router;
-

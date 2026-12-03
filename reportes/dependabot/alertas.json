@@ -1,5 +1,47 @@
 [
  {
+  "number": 142,
+  "state": "open",
+  "dependency": {
+   "package": {
+    "name": "react-router"
+   },
+   "manifest_path": "FRONTEND/package-lock.json"
+  },
+  "security_advisory": {
+   "severity": "high",
+   "cve_id": "CVE-2026-139995",
+   "ghsa_id": "GHSA-2rq8-3rm6-2w8f",
+   "summary": "React Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering"
+  },
+  "security_vulnerability": {
+   "first_patched_version": {
+    "identifier": "7.18.5"
+   }
+  }
+ },
+ {
+  "number": 141,
+  "state": "open",
+  "dependency": {
+   "package": {
+    "name": "react-router"
+   },
+   "manifest_path": "FRONTEND/package-lock.json"
+  },
+  "security_advisory": {
+   "severity": "high",
+   "cve_id": "CVE-2026-139996",
+   "ghsa_id": "GHSA-qhgm-jj2j-75wj",
+   "summary": "React Router: Prototype Pollution via Vendored turbo-stream Deserializer"
+  },
+  "security_vulnerability": {
+   "first_patched_version": {
+    "identifier": "7.18.5"
+   }
+  }
+ },
+ {
   "number": 139,
   "state": "open",
   "dependency": {

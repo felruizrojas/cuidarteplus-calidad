@@ -1,0 +1,397 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for src/documentos/almacen.js</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../prettify.css" />
+    <link rel="stylesheet" href="../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../index.html">All files</a> / <a href="index.html">src/documentos</a> almacen.js</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">93.61% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>44/47</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">79.16% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>19/24</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">92.3% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>12/13</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">97.61% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>41/42</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">35x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-yes">34x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">31x</span>
+<span class="cline-any cline-yes">30x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// Storage interno de documentos clínicos (RF-4.3, RF-4.4, NFR-SEG-3; corrige INC-05, INC-10 e INC-11).
+// - Los archivos se guardan en disco (uploads/documentos) con un nombre aleatorio; la base de datos
+//   guarda solo la referencia, el nombre original, el tipo, el tamaño y el hash SHA-256.
+// - Cada archivo se cifra con AES-256-GCM (clave DOCUMENTOS_CLAVE): una copia del volumen o de un
+//   respaldo no expone los exámenes. GCM además detecta cualquier alteración del archivo.
+// - El tipo se verifica por la FIRMA del contenido (magic bytes) y por la extensión, no por lo que
+//   declara el navegador, para impedir subir ejecutables renombrados.
+const crypto = require("crypto");
+const fs = require("fs/promises");
+const path = require("path");
+const config = require("../config");
+&nbsp;
+const DIRECTORIO = path.resolve(__dirname, "..", "..", "uploads", "documentos");
+&nbsp;
+const FIRMAS = {
+  pdf: (b) =&gt; b.subarray(0, 5).toString("latin1") === "%PDF-",
+  png: (b) =&gt; b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  jpg: (b) =&gt; b[0] === 0xff &amp;&amp; b[1] === 0xd8 &amp;&amp; b[2] === 0xff,
+  ole: (b) =&gt; b.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])), // .doc / .ppt
+  zip: (b) =&gt; b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])), // .docx / .pptx (Office Open XML)
+};
+&nbsp;
+// Formatos permitidos por el ERS (RF-4.3): PDF, DOC, PPT, JPG y PNG (y sus variantes modernas)
+const FORMATOS = {
+  pdf: { firma: "pdf", mime: "application/pdf" },
+  doc: { firma: "ole", mime: "application/msword" },
+  docx: { firma: "zip", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", contiene: "word/" },
+  ppt: { firma: "ole", mime: "application/vnd.ms-powerpoint" },
+  pptx: { firma: "zip", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", contiene: "ppt/" },
+  jpg: { firma: "jpg", mime: "image/jpeg" },
+  jpeg: { firma: "jpg", mime: "image/jpeg" },
+  png: { firma: "png", mime: "image/png" },
+};
+&nbsp;
+const EXTENSIONES_PERMITIDAS = Object.keys(FORMATOS);
+const DESCRIPCION_FORMATOS = "PDF, DOC, DOCX, PPT, PPTX, JPG o PNG";
+&nbsp;
+// Devuelve { extension, mime } si el archivo es de un formato permitido, o null si no lo es
+function detectarFormato(nombreOriginal, contenido) {
+  const extension = path.extname(String(nombreOriginal || <span class="branch-1 cbranch-no" title="branch not covered" >"")</span>).slice(1).toLowerCase();
+  const formato = FORMATOS[extension];
+  if (!formato || !Buffer.isBuffer(contenido) || contenido.length &lt; 8) return null;
+  if (!FIRMAS[formato.firma](contenido)) return null;
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (formato.contiene &amp;&amp; !contenido.includes(Buffer.from(formato.contiene))) <span class="cstat-no" title="statement not covered" >return null;</span>
+  return { extension, mime: formato.mime };
+}
+&nbsp;
+// Nombre de archivo seguro para mostrar y descargar (sin rutas ni caracteres de control)
+function nombreSeguro(nombreOriginal) {
+  const base = path.basename(String(nombreOriginal || <span class="branch-1 cbranch-no" title="branch not covered" >"documento")</span>).normalize("NFC");
+  const limpio = base.replace(/[\u0000-\u001f\u007f"\\/&lt;&gt;:|?*]/g, "_").trim();
+  return (limpio || <span class="branch-1 cbranch-no" title="branch not covered" >"documento")</span>.slice(0, 150);
+}
+&nbsp;
+function cifrar(contenido) {
+  const iv = crypto.randomBytes(12);
+  const cifrador = crypto.createCipheriv("aes-256-gcm", config.documentos.clave, iv);
+  const cuerpo = Buffer.concat([cifrador.update(contenido), cifrador.final()]);
+  // Formato del archivo: versión (1 byte) | IV (12) | etiqueta GCM (16) | contenido cifrado
+  return Buffer.concat([Buffer.from([1]), iv, cifrador.getAuthTag(), cuerpo]);
+}
+&nbsp;
+function descifrar(datos) {
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (datos[0] !== 1) <span class="cstat-no" title="statement not covered" >throw new Error("Formato de documento cifrado desconocido");</span>
+  const iv = datos.subarray(1, 13);
+  const etiqueta = datos.subarray(13, 29);
+  const descifrador = crypto.createDecipheriv("aes-256-gcm", config.documentos.clave, iv);
+  descifrador.setAuthTag(etiqueta);
+  return Buffer.concat([descifrador.update(datos.subarray(29)), descifrador.final()]);
+}
+&nbsp;
+// La referencia guardada en la BD es solo el nombre del archivo; se valida para impedir recorrer rutas
+function rutaAbsoluta(referencia) {
+  if (!/^[0-9a-f-]{36}\.bin$/.test(String(referencia))) throw new Error("Referencia de documento inválida");
+  return path.join(DIRECTORIO, referencia);
+}
+&nbsp;
+async function guardar(contenido) {
+  await fs.mkdir(DIRECTORIO, { recursive: true });
+  const referencia = `${crypto.randomUUID()}.bin`;
+  await fs.writeFile(rutaAbsoluta(referencia), cifrar(contenido), { mode: 0o600, flag: "wx" });
+  return { referencia, hash: crypto.createHash("sha256").update(contenido).digest("hex"), tamano: contenido.length };
+}
+&nbsp;
+async function leer(referencia) {
+  return descifrar(await fs.readFile(rutaAbsoluta(referencia)));
+}
+&nbsp;
+async function <span class="fstat-no" title="function not covered" >eliminarArchivo(</span>referencia) {
+<span class="cstat-no" title="statement not covered" >  await fs.rm(rutaAbsoluta(referencia), { force: true });</span>
+}
+&nbsp;
+module.exports = {
+  DIRECTORIO,
+  EXTENSIONES_PERMITIDAS,
+  DESCRIPCION_FORMATOS,
+  detectarFormato,
+  nombreSeguro,
+  guardar,
+  leer,
+  eliminarArchivo,
+  cifrar,
+  descifrar,
+};
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-03T15:10:08.416Z
+            </div>
+        <script src="../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../sorter.js"></script>
+        <script src="../../block-navigation.js"></script>
+    </body>
+</html>
+    

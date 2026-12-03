@@ -1,7 +1,8 @@
 CP-06 · Tiempo de respuesta CRUD (k6, 10 usuarios virtuales x 30 s por operación)
-  listar_pacientes   prom=13.14ms  p50=12.47ms  p95=18.41ms  máx=135.40ms  ✓ cumple (p95 < 300 ms)
-  crear_examen       prom=10.42ms  p50=10.24ms  p95=13.90ms  máx=62.69ms  ✓ cumple (p95 < 300 ms)
-  leer_examen        prom=8.85ms  p50=8.28ms  p95=12.11ms  máx=57.26ms  ✓ cumple (p95 < 300 ms)
-  actualizar_examen  prom=10.60ms  p50=10.20ms  p95=14.35ms  máx=97.51ms  ✓ cumple (p95 < 300 ms)
-  eliminar_examen    prom=9.98ms  p50=9.76ms  p95=13.34ms  máx=54.01ms  ✓ cumple (p95 < 300 ms)
-  errores HTTP: 0.00 %   solicitudes totales: 142428
+  listar_pacientes   prom=6.24ms  p50=5.68ms  p95=10.63ms  máx=108.09ms  ✓ cumple (p95 < 300 ms)
+  crear_examen       prom=7.59ms  p50=7.09ms  p95=11.88ms  máx=53.20ms  ✓ cumple (p95 < 300 ms)
+  leer_examen        prom=7.33ms  p50=5.73ms  p95=14.83ms  máx=412.30ms  ✓ cumple (p95 < 300 ms)
+  actualizar_examen  prom=24.78ms  p50=23.39ms  p95=47.32ms  máx=293.77ms  ✓ cumple (p95 < 300 ms)
+  eliminar_examen    prom=16.09ms  p50=9.85ms  p95=39.48ms  máx=158.78ms  ✓ cumple (p95 < 300 ms)
+  errores HTTP: 0.00 %   solicitudes totales: 154690
+  respuestas por código: 2xx=146302  400=0  401=0  403=0  404=0  409=0  429=0  5xx=0  otro=0

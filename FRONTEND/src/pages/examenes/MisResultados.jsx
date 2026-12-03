@@ -17,6 +17,7 @@ import AssignmentIcon from "@mui/icons-material/Assignment";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import DownloadIcon from "@mui/icons-material/Download";
 import { useAuth } from "../../hooks/useAuth";
+import { descargarDocumento } from "../../lib/documentos";
 import { toast } from "sonner";
 
 export default function MisResultados() {
@@ -27,26 +28,18 @@ export default function MisResultados() {
 
   useEffect(() => {
     loadExamenes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadExamenes = async () => {
     try {
       setLoading(true);
       if (user?.pacienteId) {
-        const { data } = await api.get(`/examenes/paciente/${user.pacienteId}`);
+        // v2.0 (NFR-PERF-2, INC-39): una sola petición trae los exámenes con sus documentos
+        // (antes se hacía una petición por examen, una tras otra)
+        const { data } = await api.get(`/pacientes/${user.pacienteId}/examenes`, { params: { incluir: "documentos" } });
         setExamenes(data || []);
-        
-        // Cargar documentos para cada examen
-        const documentosData = {};
-        for (const examen of data || []) {
-          try {
-            const docsRes = await api.get(`/documentos/examen/${examen.id}`);
-            documentosData[examen.id] = docsRes.data || [];
-          } catch (error) {
-            documentosData[examen.id] = [];
-          }
-        }
-        setDocumentos(documentosData);
+        setDocumentos(Object.fromEntries((data || []).map((e) => [e.id, e.documentos || []])));
       }
     } catch (error) {
       console.error("Error al cargar exámenes:", error);
@@ -56,35 +49,30 @@ export default function MisResultados() {
     }
   };
 
-  const handleDownloadDocument = async (documentoId) => {
+  // v2.0 (INC-43): el archivo se guarda con el mismo nombre que se muestra y se confirma la descarga
+  const handleDownloadDocument = async (documento) => {
     try {
-      const response = await api.get(`/documentos/${documentoId}`, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", `documento-${documentoId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (error) {
-      toast.error("Error al descargar documento");
+      await descargarDocumento(documento);
+      toast.success("Descarga completada", { description: `Se guardó «${documento.nombre_archivo}» en la carpeta de descargas.` });
+    } catch {
+      // El interceptor muestra el motivo
     }
   };
 
+  // El título se muestra de inmediato; solo la lista espera a la API (LCP en móviles, INC-39)
   if (loading) {
     return (
-      <Stack
-        spacing={3}
-        alignItems="center"
-        justifyContent="center"
-        sx={{ minHeight: "400px" }}
-      >
-        <CircularProgress size={60} />
-        <Typography variant="h6" color="text.secondary">
-          Cargando tus resultados...
+      <Stack spacing={3}>
+        <Typography variant="h5" component="h1" color="primary">
+          Mis Resultados Médicos
         </Typography>
+        <Typography className="!pt-1 !mt-0 text-gray-800">
+          Aquí puedes ver todos tus exámenes médicos y descargar los documentos asociados.
+        </Typography>
+        <Stack direction="row" spacing={2} alignItems="center" role="status">
+          <CircularProgress size={28} aria-label="Cargando" />
+          <Typography color="text.secondary">Cargando sus resultados...</Typography>
+        </Stack>
       </Stack>
     );
   }
@@ -124,6 +112,12 @@ export default function MisResultados() {
                         Fecha: {new Date(examen.created_at).toLocaleDateString("es-CL")}
                       </Typography>
                     </Box>
+                    <Chip
+                      label={documentos[examen.id] ? `${documentos[examen.id].length} documento(s)` : "Cargando documentos…"}
+                      variant="outlined"
+                      size="small"
+                      sx={{ display: { xs: "none", sm: "inline-flex" } }}
+                    />
                     <Chip label="Completado" color="success" size="small" />
                   </Stack>
                 </AccordionSummary>
@@ -175,7 +169,8 @@ export default function MisResultados() {
                                 key={doc.id}
                                 variant="outlined"
                                 startIcon={<DownloadIcon />}
-                                onClick={() => handleDownloadDocument(doc.id)}
+                                onClick={() => handleDownloadDocument(doc)}
+                                aria-label={`Descargar ${doc.nombre_archivo}`}
                                 sx={{ justifyContent: "flex-start" }}
                               >
                                 {doc.nombre_archivo}

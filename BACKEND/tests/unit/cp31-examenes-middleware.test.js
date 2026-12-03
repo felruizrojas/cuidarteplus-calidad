@@ -48,13 +48,13 @@ describe("CP-31 · Middleware de validación (src/middleware/validate.js)", () =
     expect(next).toHaveBeenCalled();
   });
 
-  test.failing("CP-31 V08 · El campo no declarado (usuario_id) se elimina antes del controlador (INC-03)", async () => {
+  test("CP-31 V08 · El campo no declarado (usuario_id) se elimina antes del controlador — corregido v2.0 (INC-03)", async () => {
     const req = { body: { ...valido, usuario_id: 1 } };
     await validate(examenMedicoSchema)(req, respuestaFalsa(), jest.fn());
     expect(req.body.usuario_id).toBeUndefined();
   });
 
-  test.failing("CP-31 V09 · Error inesperado con mensaje -> respuesta genérica sin detalle interno (INC-04)", async () => {
+  test("CP-31 V09 · Error inesperado con mensaje -> respuesta genérica sin detalle interno — corregido v2.0 (INC-04)", async () => {
     const roto = { validate: () => Promise.reject(new Error("connection refused at 10.0.0.5:5432")) };
     const res = respuestaFalsa();
     await validate(roto)({ body: {} }, res, jest.fn());
@@ -62,7 +62,7 @@ describe("CP-31 · Middleware de validación (src/middleware/validate.js)", () =
     expect(JSON.stringify(res.json.mock.calls[0][0])).not.toMatch(/10\.0\.0\.5|5432/);
   });
 
-  test.failing("CP-31 V10 · Error inesperado sin mensaje -> respuesta genérica sin detalle interno (INC-04)", async () => {
+  test("CP-31 V10 · Error inesperado sin mensaje -> respuesta genérica sin detalle interno — corregido v2.0 (INC-04)", async () => {
     const errorSinMensaje = { toString: () => "ECONNRESET db-interna:5432" };
     const roto = { validate: () => Promise.reject(errorSinMensaje) };
     const res = respuestaFalsa();

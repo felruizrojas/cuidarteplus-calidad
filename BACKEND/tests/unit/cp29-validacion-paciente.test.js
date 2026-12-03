@@ -41,7 +41,7 @@ describe("CP-29 · Validación de pacientes en el backend", () => {
     expect(await errores(backend.pacienteSchema, { ...valido, ...cambio })).toContain(campo);
   });
 
-  test.failing("CP-29 V07 · Se rechaza el RUT con dígito verificador incorrecto (INC-01)", async () => {
+  test("CP-29 V07 · Se rechaza el RUT con dígito verificador incorrecto — corregido v2.0 (INC-01)", async () => {
     expect(await errores(backend.pacienteSchema, { ...valido, rut: "12.345.678-9" })).toContain("rut");
   });
 
@@ -73,7 +73,7 @@ describe("CP-29 · Validación de pacientes en el frontend (mismas reglas)", () 
     expect(await errores(frontend.pacienteSchema, { ...valido, ...cambio })).toContain(campo);
   });
 
-  test.failing("CP-29 V18 · El frontend rechaza el RUT con dígito verificador incorrecto (INC-01)", async () => {
+  test("CP-29 V18 · El frontend rechaza el RUT con dígito verificador incorrecto — corregido v2.0 (INC-01)", async () => {
     expect(await errores(frontend.pacienteSchema, { ...valido, rut: "12.345.678-9" })).toContain("rut");
   });
 

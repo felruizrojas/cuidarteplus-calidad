@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from "react";
-import { api } from "../../lib/api";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Card,
   Box,
@@ -10,188 +10,107 @@ import {
   Button,
   Divider,
   Alert,
+  List,
+  ListItemButton,
+  ListItemText,
+  Chip,
 } from "@mui/material";
 import PeopleIcon from "@mui/icons-material/People";
 import AddIcon from "@mui/icons-material/Add";
 import SearchIcon from "@mui/icons-material/Search";
-import { useAuth } from "../../hooks/useAuth";
-import { toast } from "sonner";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { api } from "../../lib/api";
 import PacientesTabCreate from "./PacientesTabCreate";
-import { formatRut, RutFormat } from "@fdograph/rut-utilities";
-import { normalizeRut } from "../../lib/utils";
-import { useNavigate } from "react-router-dom";
-import EditIcon from "@mui/icons-material/Edit";
-import ExamenesTabList from "../examenes/ExamenesTabList";
-import ExamenForm from "../examenes/ExamenForm";
-import { Tabs, Tab } from "@mui/material";
-import ListIcon from "@mui/icons-material/List";
+import { rutValido } from "../../validations/comunes";
+
+// RF-2.2 (ERS v2.0): el médico o el administrador busca a un paciente por RUT o por nombre para
+// saber si está registrado. Desde el resultado se entra a la ficha del paciente, y desde la ficha
+// a sus exámenes (NFR-USAB-4: primero el paciente, luego sus exámenes).
+const VALORES_VACIOS = {
+  rut: "", primer_nombre: "", apellido_paterno: "", apellido_materno: "", fecha_nacimiento: "", sexo: "",
+  nacionalidad: "", estado_civil: "", email: "", telefono: "", direccion: "", contacto_emergencia_nombre: "",
+  contacto_emergencia_telefono: "", contacto_emergencia_relacion: "", tipo_prevision: "", tiene_convenio: false,
+  grupo_sanguineo: "", alergias: "", enfermedades_cronicas: "", discapacidades: "", observaciones_medicas_generales: "",
+};
+
+const nombreCompleto = (p) => `${p.primer_nombre || ""} ${p.apellido_paterno || ""} ${p.apellido_materno || ""}`.replace(/\s+/g, " ").trim();
+const pareceRut = (texto) => /^[\d.]+-?[\dkK]?$/.test(texto.replace(/\s/g, "")) && /\d{4,}/.test(texto.replace(/\./g, ""));
 
 export default function PacientesList() {
-  const [searching, setSearching] = useState(false);
-  const [pacienteEncontrado, setPacienteEncontrado] = useState(null);
-  const [examenesPaciente, setExamenesPaciente] = useState([]);
-  const [rutBuscado, setRutBuscado] = useState("");
-  const [mostrarFormulario, setMostrarFormulario] = useState(false);
-  const [editandoPaciente, setEditandoPaciente] = useState(false);
-  const [tabExamenes, setTabExamenes] = useState(0);
-  const [editandoExamenId, setEditandoExamenId] = useState(null);
-  const [busquedaRealizada, setBusquedaRealizada] = useState(false);
-  const { role } = useAuth();
   const navigate = useNavigate();
+  const [busqueda, setBusqueda] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const [resultado, setResultado] = useState(null); // { total, registrado, resultados }
+  const [error, setError] = useState("");
+  const [mostrarFormulario, setMostrarFormulario] = useState(false);
 
-  const buscarPorRut = async () => {
-    if (!rutBuscado.trim()) {
-      toast.error("Por favor ingrese un RUT");
+  const buscar = async (e) => {
+    e?.preventDefault();
+    const q = busqueda.trim();
+    if (q.length < 2) {
+      setError("Ingrese al menos 2 caracteres: un RUT (ej: 12.345.678-5) o un nombre.");
       return;
     }
-
-    try {
-      setSearching(true);
-      setBusquedaRealizada(true);
-      const rutNormalizado = normalizeRut(rutBuscado);
-      const { data } = await api.get(`/pacientes/buscar/rut/${rutNormalizado}`);
-      
-      // Paciente encontrado
-      setPacienteEncontrado(data);
-      setMostrarFormulario(false);
-      
-      // Cargar exámenes del paciente
-      try {
-        const { data: examenesData } = await api.get(`/examenes/paciente/${data.id}`);
-        setExamenesPaciente(examenesData || []);
-      } catch (error) {
-        console.error("Error al cargar exámenes:", error);
-        setExamenesPaciente([]);
-      }
-    } catch (error) {
-      // Paciente no encontrado
-      if (error.response?.status === 404) {
-        setPacienteEncontrado(null);
-        setExamenesPaciente([]);
-        setMostrarFormulario(false);
-      } else {
-        toast.error("Error al buscar paciente");
-      }
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === "Enter") {
-      buscarPorRut();
-    }
-  };
-
-  const handleCreateSuccess = async () => {
+    setError("");
+    setBuscando(true);
     setMostrarFormulario(false);
-    setEditandoPaciente(false);
-    // Si hay un RUT buscado, buscar el paciente nuevamente
-    if (rutBuscado) {
-      await buscarPorRut();
-    } else {
-      // Si no hay RUT, limpiar todo
-      setPacienteEncontrado(null);
-      setExamenesPaciente([]);
+    try {
+      const { data } = await api.get("/pacientes/buscar", { params: { q } });
+      setResultado(data);
+      // Si el RUT coincide con un único paciente, se abre directamente su ficha
+      if (data.total === 1 && pareceRut(q)) navigate(`/pacientes/${data.resultados[0].id}`);
+    } catch {
+      setResultado(null);
+    } finally {
+      setBuscando(false);
     }
   };
 
-  const handleExamenEdit = (examenId) => {
-    setEditandoExamenId(examenId);
-    setTabExamenes(1);
-  };
-
-  const handleExamenCreateSuccess = async () => {
-    setTabExamenes(0);
-    setEditandoExamenId(null);
-    // Recargar exámenes del paciente
-    if (pacienteEncontrado) {
-      try {
-        const { data: examenesData } = await api.get(`/examenes/paciente/${pacienteEncontrado.id}`);
-        setExamenesPaciente(examenesData || []);
-      } catch (error) {
-        console.error("Error al cargar exámenes:", error);
-      }
-    }
-  };
-
-  const handleTabExamenesChange = (event, newValue) => {
-    setTabExamenes(newValue);
-    if (newValue === 0) {
-      setEditandoExamenId(null);
-    }
-  };
-
-  const loadExamenes = async () => {
-    if (pacienteEncontrado) {
-      try {
-        const { data: examenesData } = await api.get(`/examenes/paciente/${pacienteEncontrado.id}`);
-        setExamenesPaciente(examenesData || []);
-      } catch (error) {
-        console.error("Error al cargar exámenes:", error);
-        setExamenesPaciente([]);
-      }
-    }
-  };
+  const rutParaRegistrar = pareceRut(busqueda) && rutValido(busqueda.trim()) ? busqueda.trim() : "";
 
   return (
     <Stack spacing={3}>
       <div className="flex flex-row gap-4">
-        <PeopleIcon className="text-primary" sx={{ fontSize: 40 }} />
+        <PeopleIcon className="text-primary" sx={{ fontSize: 40 }} aria-hidden="true" />
         <div className="flex flex-col pt-1">
-          <Typography variant="h5" color="primary">
+          <Typography variant="h5" component="h1" color="primary">
             Gestión de Pacientes
           </Typography>
-          <Typography variant="body" className="!pt-1 !mt-0 text-gray-800">
-            Busca un paciente por RUT para ver su información y exámenes médicos.
+          <Typography className="!pt-1 !mt-0 text-gray-800">
+            Busque al paciente por RUT o por nombre para ver su ficha y sus exámenes médicos.
           </Typography>
         </div>
       </div>
 
-      {/* Búsqueda por RUT */}
       <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-        <Box sx={{ p: 3 }}>
-          <Stack direction="row" spacing={2} alignItems="flex-start">
+        <Box component="form" onSubmit={buscar} sx={{ p: 3 }} role="search" aria-label="Buscar paciente">
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "flex-start" }}>
             <TextField
-              label="Buscar por RUT"
-              value={rutBuscado}
+              label="Buscar paciente (RUT o nombre)"
+              value={busqueda}
               onChange={(e) => {
-                // Solo actualizar el valor sin formato mientras se escribe
-                setRutBuscado(e.target.value);
-                // Resetear el estado de búsqueda cuando se modifica el RUT
-                setBusquedaRealizada(false);
-                setPacienteEncontrado(null);
-                setExamenesPaciente([]);
+                setBusqueda(e.target.value);
+                setError("");
               }}
-              onBlur={(e) => {
-                // Aplicar formato solo al salir del campo
-                const formatted = formatRut(e.target.value, RutFormat.DOTS_DASH);
-                setRutBuscado(formatted);
-              }}
-              onKeyPress={handleKeyPress}
-              placeholder="Ej: 12.345.678-9"
-              sx={{ flex: 1, maxWidth: 400 }}
-              disabled={searching || editandoPaciente}
+              placeholder="Ej: 12.345.678-5 o María González"
+              sx={{ flex: 1, maxWidth: 520 }}
+              inputProps={{ "data-testid": "input-buscar-paciente", maxLength: 100 }}
+              error={Boolean(error)}
+              helperText={error || "Puede escribir el RUT con o sin puntos, o parte del nombre y apellido."}
+              disabled={buscando}
             />
-            <Button
-              variant="contained"
-              startIcon={<SearchIcon />}
-              onClick={buscarPorRut}
-              disabled={searching || !rutBuscado.trim() || editandoPaciente}
-            >
-              {searching ? "Buscando..." : "Buscar"}
+            <Button type="submit" variant="contained" size="large" startIcon={<SearchIcon />} disabled={buscando} data-testid="button-buscar-paciente">
+              {buscando ? "Buscando..." : "Buscar"}
             </Button>
             <Button
               variant="outlined"
+              size="large"
               startIcon={<AddIcon />}
               onClick={() => {
                 setMostrarFormulario(true);
-                setEditandoPaciente(false);
-                setPacienteEncontrado(null);
-                setRutBuscado("");
-                setExamenesPaciente([]);
+                setResultado(null);
               }}
-              disabled={searching || editandoPaciente}
+              disabled={buscando}
             >
               Registrar Paciente
             </Button>
@@ -199,224 +118,65 @@ export default function PacientesList() {
         </Box>
       </Card>
 
-      {/* Resultado de búsqueda */}
-      {searching && (
-        <Stack spacing={2} alignItems="center" sx={{ py: 4 }}>
-          <CircularProgress />
+      {buscando && (
+        <Stack spacing={2} alignItems="center" sx={{ py: 4 }} role="status">
+          <CircularProgress aria-label="Buscando" />
           <Typography>Buscando paciente...</Typography>
         </Stack>
       )}
 
-      {!searching && pacienteEncontrado && !editandoPaciente && (
-        <>
-          {/* Información del paciente */}
-          <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-            <Box sx={{ p: 3 }}>
-              <Stack direction="row" spacing={2} justifyContent="space-between" alignItems="flex-start">
-                <Box sx={{ flex: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>
-                    Información del Paciente
-                  </Typography>
-                  <Stack spacing={1.5}>
-                    <Typography variant="body1">
-                      <strong>Nombre:</strong> {`${pacienteEncontrado.primer_nombre} ${pacienteEncontrado.apellido_paterno} ${pacienteEncontrado.apellido_materno || ""}`.trim()}
-                    </Typography>
-                    <Typography variant="body1">
-                      <strong>RUT:</strong> {pacienteEncontrado.rut}
-                    </Typography>
-                    <Typography variant="body1">
-                      <strong>Email:</strong> {pacienteEncontrado.email || "-"}
-                    </Typography>
-                    <Typography variant="body1">
-                      <strong>Teléfono:</strong> {pacienteEncontrado.telefono || "-"}
-                    </Typography>
-                    {pacienteEncontrado.fecha_nacimiento && (
-                      <Typography variant="body1">
-                        <strong>Fecha de Nacimiento:</strong> {new Date(pacienteEncontrado.fecha_nacimiento).toLocaleDateString("es-CL")}
-                      </Typography>
-                    )}
-                  </Stack>
-                </Box>
-                <Button
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={() => {
-                    setEditandoPaciente(true);
-                    setMostrarFormulario(false);
-                  }}
-                >
-                  Editar Paciente
-                </Button>
-              </Stack>
-            </Box>
-          </Card>
-
-          {/* Tabla de exámenes con funcionalidad completa */}
-          <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-            <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
-              <Tabs value={tabExamenes} onChange={handleTabExamenesChange}>
-                <Tab
-                  label="Listar Exámenes"
-                  icon={<ListIcon />}
-                  iconPosition="start"
-                  className="!min-h-[auto] !h-auto !pt-4"
-                />
-                {(role === "medico" || role === "admin") && (
-                  <Tab
-                    label="Nuevo Examen"
-                    icon={<AddIcon />}
-                    iconPosition="start"
-                    className="!min-h-[auto] !h-auto !pt-4"
+      {!buscando && resultado && resultado.total > 0 && (
+        <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
+          <Box sx={{ p: 3 }}>
+            <Typography variant="h6" component="h2" sx={{ fontWeight: 600 }}>
+              {resultado.total === 1 ? "1 paciente encontrado" : `${resultado.total} pacientes encontrados`}
+            </Typography>
+            <Typography color="text.secondary" sx={{ mb: 1 }}>
+              Seleccione un paciente para abrir su ficha y sus exámenes.
+            </Typography>
+            <List aria-label="Resultados de la búsqueda" data-testid="resultados-busqueda">
+              {resultado.resultados.map((p) => (
+                <ListItemButton key={p.id} onClick={() => navigate(`/pacientes/${p.id}`)} sx={{ borderRadius: 1, minHeight: 56 }} divider>
+                  <ListItemText
+                    primary={nombreCompleto(p)}
+                    secondary={`RUT ${p.rut} · ${p.examenes_count ?? 0} examen(es)`}
+                    primaryTypographyProps={{ fontWeight: 600 }}
                   />
-                )}
-              </Tabs>
-            </Box>
-
-            {tabExamenes === 0 && (
-              <Box sx={{ p: 3 }}>
-                <ExamenesTabList
-                  items={examenesPaciente}
-                  onLoad={loadExamenes}
-                  onEdit={handleExamenEdit}
-                />
-              </Box>
-            )}
-            {tabExamenes === 1 && (
-              <Box sx={{ p: 3 }}>
-                <ExamenForm
-                  onSuccess={handleExamenCreateSuccess}
-                  examenId={editandoExamenId}
-                  pacienteIdPreseleccionado={pacienteEncontrado?.id}
-                />
-              </Box>
-            )}
-          </Card>
-        </>
+                  {p.usuario_id && <Chip label="Con cuenta" size="small" sx={{ mr: 1 }} />}
+                  <ChevronRightIcon aria-hidden="true" />
+                </ListItemButton>
+              ))}
+            </List>
+          </Box>
+        </Card>
       )}
 
-      {!searching && !pacienteEncontrado && rutBuscado && busquedaRealizada && (
+      {!buscando && resultado && resultado.total === 0 && (
         <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
           <Box sx={{ p: 3 }}>
             <Alert severity="warning" sx={{ mb: 2 }}>
-              El paciente con RUT {rutBuscado} no se encuentra registrado en el sistema.
+              No hay pacientes registrados que coincidan con «{busqueda.trim()}».
             </Alert>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setMostrarFormulario(true)}
-            >
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setMostrarFormulario(true)}>
               Registrar Nuevo Paciente
             </Button>
           </Box>
         </Card>
       )}
 
-      {/* Formulario de registro (cuando no existe el paciente) */}
-      {mostrarFormulario && !editandoPaciente && (
+      {mostrarFormulario && (
         <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
           <Box sx={{ p: 3 }}>
-            <Stack direction="row" spacing={2} justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-              <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                Registrar Nuevo Paciente
-              </Typography>
-              <Button
-                variant="outlined"
-                onClick={() => {
-                  setMostrarFormulario(false);
-                  setRutBuscado("");
-                }}
-              >
-                Cancelar
-              </Button>
-            </Stack>
+            <Typography variant="h6" component="h2" sx={{ fontWeight: 600, mb: 2 }}>
+              Registrar Nuevo Paciente
+            </Typography>
             <Divider sx={{ mb: 3 }} />
-            <PacientesTabCreate 
-              onSuccess={handleCreateSuccess}
-              initialValues={{
-                rut: rutBuscado,
-                primer_nombre: "",
-                apellido_paterno: "",
-                apellido_materno: "",
-                fecha_nacimiento: "",
-                sexo: "",
-                nacionalidad: "",
-                estado_civil: "",
-                email: "",
-                telefono: "",
-                direccion: "",
-                contacto_emergencia_nombre: "",
-                contacto_emergencia_telefono: "",
-                contacto_emergencia_relacion: "",
-                tipo_prevision: "",
-                tiene_convenio: false,
-                grupo_sanguineo: "",
-                alergias: "",
-                enfermedades_cronicas: "",
-                discapacidades: "",
-                observaciones_medicas_generales: "",
-              }}
-            />
-          </Box>
-        </Card>
-      )}
-
-      {/* Formulario de edición */}
-      {editandoPaciente && pacienteEncontrado && (
-        <Card sx={{ boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-          <Box sx={{ p: 3 }}>
-            <Stack direction="row" spacing={2} justifyContent="flex-end" alignItems="center" sx={{ mb: 2 }}>
-              <Button
-                variant="outlined"
-                onClick={async () => {
-                  setEditandoPaciente(false);
-                  // Restaurar el estado anterior: buscar el paciente nuevamente con el RUT que tenía
-                  if (rutBuscado) {
-                    await buscarPorRut();
-                  }
-                }}
-              >
-                Cancelar
-              </Button>
-            </Stack>
-            <Divider sx={{ mb: 3 }} />
-            <PacientesTabCreate 
-              onSuccess={async () => {
-                setEditandoPaciente(false);
-                // Después de actualizar, buscar nuevamente para refrescar los datos
-                if (rutBuscado) {
-                  await buscarPorRut();
-                }
-              }}
-              onCancel={async () => {
-                setEditandoPaciente(false);
-                // Restaurar el estado anterior: buscar el paciente nuevamente con el RUT que tenía
-                if (rutBuscado) {
-                  await buscarPorRut();
-                }
-              }}
-              pacienteId={pacienteEncontrado.id}
-              initialValues={{
-                rut: pacienteEncontrado.rut,
-                primer_nombre: pacienteEncontrado.primer_nombre || "",
-                apellido_paterno: pacienteEncontrado.apellido_paterno || "",
-                apellido_materno: pacienteEncontrado.apellido_materno || "",
-                fecha_nacimiento: pacienteEncontrado.fecha_nacimiento ? pacienteEncontrado.fecha_nacimiento.split("T")[0] : "",
-                sexo: pacienteEncontrado.sexo || "",
-                nacionalidad: pacienteEncontrado.nacionalidad || "",
-                estado_civil: pacienteEncontrado.estado_civil || "",
-                email: pacienteEncontrado.email || "",
-                telefono: pacienteEncontrado.telefono || "",
-                direccion: pacienteEncontrado.direccion || "",
-                contacto_emergencia_nombre: pacienteEncontrado.contacto_emergencia_nombre || "",
-                contacto_emergencia_telefono: pacienteEncontrado.contacto_emergencia_telefono || "",
-                contacto_emergencia_relacion: pacienteEncontrado.contacto_emergencia_relacion || "",
-                tipo_prevision: pacienteEncontrado.tipo_prevision || "",
-                tiene_convenio: pacienteEncontrado.tiene_convenio || false,
-                grupo_sanguineo: pacienteEncontrado.grupo_sanguineo || "",
-                alergias: pacienteEncontrado.alergias || "",
-                enfermedades_cronicas: pacienteEncontrado.enfermedades_cronicas || "",
-                discapacidades: pacienteEncontrado.discapacidades || "",
-                observaciones_medicas_generales: pacienteEncontrado.observaciones_medicas_generales || "",
+            <PacientesTabCreate
+              initialValues={{ ...VALORES_VACIOS, rut: rutParaRegistrar }}
+              onCancel={() => setMostrarFormulario(false)}
+              onSuccess={(paciente) => {
+                setMostrarFormulario(false);
+                if (paciente?.id) navigate(`/pacientes/${paciente.id}`);
               }}
             />
           </Box>
