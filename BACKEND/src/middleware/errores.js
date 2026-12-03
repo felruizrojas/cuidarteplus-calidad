@@ -46,7 +46,8 @@ function manejadorErrores(err, req, res, next) {
   const referencia = crypto.randomUUID();
   // La ruta se sanea antes de escribirla en el log (evita inyección de líneas falsas, CWE-117)
   const rutaSegura = String(req.originalUrl).replace(/[\r\n\t]/g, "_").slice(0, 300);
-  console.error(`[error ${referencia}] ${req.method} ${rutaSegura}:`, err);
+  // Formato fijo y valores como argumentos: el texto del usuario nunca forma parte del formato (CWE-134)
+  console.error("[error %s] %s %s:", referencia, req.method, rutaSegura, err);
   return res.status(500).json({
     error: "Error interno",
     glosa: "Ocurrió un problema al procesar la solicitud. Si persiste, informe este código al soporte.",

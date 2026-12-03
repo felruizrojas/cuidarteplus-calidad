@@ -96,9 +96,10 @@ describe("CP-43 · Robustez ante entradas inválidas y fallas inesperadas (sin e
   test("CP-43 V11 · El log de un error inesperado sanea la URL (sin saltos de línea inyectados, CWE-117)", () => {
     const espia = jest.spyOn(console, "error").mockImplementation(() => {});
     manejadorErrores(new Error("falla"), { method: "GET", originalUrl: "/x\n[error] registro falso" }, respuestaFalsa(), jest.fn());
-    const linea = espia.mock.calls[0][0];
+    const argumentos = espia.mock.calls[0];
     espia.mockRestore();
-    expect(linea).not.toContain("\n");
+    expect(argumentos[0]).toBe("[error %s] %s %s:"); // formato fijo
+    expect(argumentos[3]).not.toContain("\n"); // la ruta llega saneada
   });
 
   test("CP-43 V12 · Si la auditoría falla fuera de una transacción, la operación no se interrumpe (queda en el log)", async () => {
