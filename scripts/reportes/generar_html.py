@@ -404,7 +404,8 @@ def main(a):
         gitleaks(os.path.join(R, "gitleaks", "gitleaks.json"), os.path.join(R, "gitleaks", "index.html"))
     elif cmd == "hadolint":
         hadolint(os.path.join(R, "hadolint", "index.html"),
-                 [f"{d}/Dockerfile=" + os.path.join(R, "hadolint", f"{d}.json") for d in ("BACKEND", "FRONTEND")])
+                 [f"{d}/Dockerfile=" + os.path.join(R, "hadolint", f"{os.path.basename(d)}.json")
+                  for d in ("BACKEND", "FRONTEND", "infra/certificados")])
     elif cmd == "sonarqube" and len(a) > 1 and a[1] in SONAR:
         modo = "local" if a[1] == "local" else "cloud"
         url, proyecto, titulo = SONAR[modo]

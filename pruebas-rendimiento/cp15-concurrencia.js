@@ -4,13 +4,15 @@
 import http from "k6/http";
 import { check } from "k6";
 
-const API = __ENV.BASE_URL || "http://localhost:4445";
-const WEB = __ENV.WEB_URL || "http://localhost:3334";
+// v2.0: frontend y API por HTTPS a través de Nginx (la API en /api); certificado de la CA local
+const API = __ENV.BASE_URL || "https://localhost:3334/api";
+const WEB = __ENV.WEB_URL || "https://localhost:3334";
 const DURACION = __ENV.DURACION || "30s";
 const VUS = Number(__ENV.VUS || 200);
 const s = Number.parseInt(DURACION, 10);
 
 export const options = {
+  insecureSkipTLSVerify: true,
   summaryTrendStats: ["avg", "min", "med", "max", "p(90)", "p(95)", "p(99)"],
   scenarios: {
     api_pacientes: { executor: "constant-vus", vus: VUS, duration: DURACION, exec: "api", tags: { esc: "api" } },
@@ -24,7 +26,7 @@ export const options = {
 };
 
 export function setup() {
-  const r = http.post(`${API}/autenticacion/login`, JSON.stringify({ nombre_usuario: "medico", password: "medico" }), {
+  const r = http.post(`${API}/autenticacion/login`, JSON.stringify({ nombre_usuario: "medico", password: __ENV.CLAVE_MEDICO || "Medico.Cuidarte2026!" }), {
     headers: { "Content-Type": "application/json" },
   });
   return { token: r.json("token") };

@@ -26,8 +26,22 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({ origin: config.urlFrontend }));
 app.use(express.json({ limit: "100kb" }));
-// El log HTTP no incluye cabeceras ni cuerpos (no se registran tokens ni contraseñas, NFR-SEG-6)
-if (process.env.NODE_ENV !== "test") app.use(morgan(":remote-addr :method :url :status :response-time ms"));
+// Log HTTP (NFR-SEG-6): no incluye cabeceras ni cuerpos (no se registran tokens ni contraseñas).
+// Por defecto registra solo respuestas de error (≥ 400) y peticiones lentas (> 1 s); las acciones
+// críticas y las alertas de seguridad quedan además en la tabla de auditoría. LOG_ACCESOS=todos
+// registra todas las peticiones (útil para depurar; a alto volumen consume CPU del contenedor).
+if (process.env.NODE_ENV !== "test") {
+  const todos = process.env.LOG_ACCESOS === "todos";
+  app.use((req, res, next) => {
+    req.inicioMs = Date.now();
+    next();
+  });
+  app.use(
+    morgan(":remote-addr :method :url :status :response-time ms", {
+      skip: (req, res) => !todos && res.statusCode < 400 && Date.now() - req.inicioMs < 1000,
+    })
+  );
+}
 
 // Limitación general de peticiones por IP (CWE-770). El límite se ajusta por entorno (RATE_LIMIT_MAX).
 app.use(
@@ -73,19 +87,36 @@ app.use(noEncontrado);
 app.use(manejadorErrores);
 
 // Solo encendemos el servidor si este archivo se ejecuta directamente (node src/app.js).
-// Antes de atender peticiones se aplican las migraciones pendientes de la base de datos.
+// - El proceso principal aplica las migraciones pendientes UNA vez y luego levanta WEB_CONCURRENCY
+//   procesos de trabajo que comparten el puerto (módulo cluster de Node): la API aprovecha varios
+//   núcleos y, si un proceso cae, se reemplaza automáticamente (NFR-PERF-3, NFR-DIS-1).
+// - Con WEB_CONCURRENCY=1 (por defecto fuera de Docker) funciona como un solo proceso.
 if (require.main === module) {
-  const { migrar } = require("./migrar");
-  migrar()
-    .then(() => {
-      app.listen(config.puerto, () => {
-        console.log(`cuidarteplus API v2.0 escuchando en puerto ${config.puerto}`);
-      });
-    })
-    .catch((err) => {
-      console.error("No se pudo preparar la base de datos:", err.message);
-      process.exit(1);
+  const cluster = require("cluster");
+  const procesos = Math.max(1, Number.parseInt(process.env.WEB_CONCURRENCY || "1", 10) || 1);
+  const escuchar = () =>
+    app.listen(config.puerto, () => {
+      console.log(`cuidarteplus API v2.0 escuchando en puerto ${config.puerto} (pid ${process.pid})`);
     });
+
+  if (cluster.isPrimary) {
+    const { migrar } = require("./migrar");
+    migrar()
+      .then(() => {
+        if (procesos === 1) return escuchar();
+        for (let i = 0; i < procesos; i++) cluster.fork();
+        cluster.on("exit", (trabajador, codigo) => {
+          console.error(`[cluster] el proceso ${trabajador.process.pid} terminó (código ${codigo}); se reemplaza`);
+          cluster.fork();
+        });
+      })
+      .catch((err) => {
+        console.error("No se pudo preparar la base de datos:", err.message);
+        process.exit(1);
+      });
+  } else {
+    escuchar();
+  }
 }
 
 module.exports = app;

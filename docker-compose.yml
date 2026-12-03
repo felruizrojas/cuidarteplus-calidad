@@ -66,6 +66,9 @@ services:
       - DOCUMENTOS_CLAVE=${DOCUMENTOS_CLAVE:?Defina DOCUMENTOS_CLAVE en el archivo .env (ver .env.example)}
       - FRONTEND_URL=https://localhost:${PORT_FRONTEND:-3334}
       - TRUST_PROXY=true
+      # Procesos de Node que atienden la API (módulo cluster); el pool de cada uno es de 10 conexiones
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-4}
+      - DATABASE_POOL_MAX=10
       - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-1000}
       - LOGIN_RATE_LIMIT_MAX=${LOGIN_RATE_LIMIT_MAX:-20}
     expose:

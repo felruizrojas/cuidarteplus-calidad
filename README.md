@@ -1,53 +1,72 @@
-# Bienvenido/a
+# Cuidarte+ v2.0
 
-Este proyecto fue desarrollado para la asignatura ISY1102 - Calidad y seguridad en el desarrollo de software. En este repositorio se incluye un Frontend y Backend asociados al Caso A de la asignatura llamado "Sistema de Gestión Cuidarte+".
+Proyecto de la asignatura ISY1102 - Seguridad y Calidad en el Desarrollo de Software (Caso B, Evaluación Final Transversal).
 
-Cuidarte+ permitirá a médicos registrar pacientes y exámenes médicos, a pacientes visualizar su información clínica y a administradores supervisar, auditar y administrar usuarios y datos del sistema, adicionalmente se debe garantizar el cumplimiento de normativa de protección de datos y estándares de seguridad.
+Cuidarte+ (CreaLab SpA) permite a médicos buscar y registrar pacientes y sus exámenes médicos, a pacientes consultar y descargar sus resultados y a administradores gestionar usuarios y revisar la auditoría, cumpliendo la normativa de protección de datos de salud (Ley 19.628, Ley 21.719 y Ley 20.584).
 
-Este proyecto está pensando para ser utilizado de las siguientes maneras:
- - Podrás inicializar el backend y frontend por separado y según tu lo requieras
- - Podrás efectuar análisis de código estático para frontend y backend.
- - Podrás efectuar análisis de código dinámico al levantar ambos servicios.
- - Utilizar docker en lugar de levantar manualmente cada servicio ya que se incluye una imagen para el proyecto completo que inicializa y configura cada elemento del software construido.
- 
+## Novedades de la v2.0 (ERS v2.0)
+
+| Tipo | Cambio |
+|---|---|
+| Nuevas funcionalidades | Búsqueda de pacientes por RUT o nombre (RF-2.2) · exámenes accesibles y registrables solo desde la ficha del paciente (NFR-USAB-4) · carga de varios documentos por examen (PDF, DOC/DOCX, PPT/PPTX, JPG, PNG) |
+| Control de acceso por roles | Middleware único de autenticación y autorización con matriz de permisos (`BACKEND/src/seguridad/permisos.js`) · roles leídos desde la BD en cada petición · alertas de seguridad en la auditoría ante accesos denegados |
+| Corrección de vulnerabilidades | Contraseñas con bcrypt y política de 12 caracteres · JWT de 15 min + refresh token rotativo y logout con revocación · bloqueo tras 5 intentos fallidos · errores sin detalles internos · TLS en todas las comunicaciones · documentos cifrados (AES-256-GCM) en storage interno · eliminación lógica · auditoría inmutable · respaldos programados · migraciones versionadas |
 
 ## Estructura
 
-Abre el proyecto mediante terminal o editor de código de preferencia Visual Studio Code. El software tiene la siguiente estructura de carpetas y archivos
- 
 ```
 root
-	|/BACKEND
-	|/FRONTEND
-	|.env
-	|.gitignore
-	|docker-compose.yml
-	|package.json
-	|README.md
+  |/BACKEND               API REST (Express + PostgreSQL)
+  |   |/src/seguridad     permisos, sesiones y contraseñas
+  |   |/src/documentos    storage interno cifrado
+  |   |/sql/migraciones   migraciones versionadas (se aplican al iniciar la API)
+  |/FRONTEND              cliente React + Nginx (HTTPS y proxy /api)
+  |/infra                 certificados TLS, TLS de PostgreSQL y respaldos
+  |/pruebas-e2e           Playwright + axe-core
+  |/pruebas-rendimiento   k6
+  |/scripts/reportes      generador de reportes HTML
+  |docker-compose.yml
+  |ejecutar-pruebas.sh
 ```
-En el archivo `.env` se definen las variables de entorno que utilizará docker al momento de crear las imágenes, por lo que puedes modificarlas en el caso de tener otros servicios corriendo en tu equipo que utilicen los mismos puertos.
-
-1. JWT_SECRET: llave utilizada para firmar los tokens de sesión. Su valor se define en el archivo `.env` (ver `.env.example`) y nunca se publica.
-2. PORT_POSTGRES: `15443` Puerto expuesto que utilizará tu equipo para permitir acceder a la conexión a la base de datos
-3. PORT_BACKEND: `4445` Puerto expuesto que utilizará tu equipo para acceder a la API
-4. PORT_FRONTEND: `3334` Puerto expuesto que utilizará tu equipo para acceder al cliente - frontend
 
 ## Inicialización con Docker
-Abre la terminal y situate en la raíz del proyecto y ejecuta el comando:
 
-1. Ejecuta `docker-compose up -d` para levantar todos los servicios
-2. El frontend estará disponible en `http://localhost:3333` (o el puerto configurado en .env)
-3. El backend estará disponible en `http://localhost:4445` (o el puerto configurado en .env)
-4. La base de datos estará disponible para conectarse mediante:
-	4.1 Host: `localhost`
-	4.2 Port: `15443 `(o el configurado en .env)
-	4.3 Database: `cuidarteplus`
-	4.4 Nombre de usuario: `postgres`
-	4.5 Contraseña: `postgres`
+```bash
+cp .env.example .env
+# completar JWT_SECRET y DOCUMENTOS_CLAVE con:  openssl rand -hex 32
+docker compose up -d --build --wait
+```
 
-## Aseguramiento de calidad y seguridad (EP5)
+| Servicio | Dirección |
+|---|---|
+| Aplicación (HTTPS) | https://localhost:3334 |
+| API (HTTPS, mismo origen) | https://localhost:3334/api · Swagger: https://localhost:3334/api/docs |
+| HTTP | http://localhost:3333 (redirige a HTTPS) |
+| PostgreSQL (solo desde el propio equipo, con TLS obligatorio) | `localhost:15443`, base `cuidarteplus`, usuario `postgres` |
 
-Las pruebas automatizadas cubren los 34 casos de prueba del plan (CP-01 a CP-34) con las herramientas de las cuatro actividades:
+Los certificados los emite una CA local que se genera en el primer arranque (contenedor `cuidarteplus-certificados`). El navegador mostrará una advertencia hasta que se confíe en esa CA:
+`docker compose cp cuidarteplus-frontend-et:/certificados/web/ca.crt ./ca-cuidarteplus.crt`
+
+### Cuentas de demostración (datos ficticios)
+
+| Usuario | Contraseña | Rol |
+|---|---|---|
+| `admin` | `Admin.Cuidarte2026!` | Administrador |
+| `medico` | `Medico.Cuidarte2026!` | Médico |
+| `paciente` | `Paciente.Cuidarte2026!` | Paciente (ficha de Juan Pérez, RUT 11.111.111-1) |
+
+En la base solo se guardan sus hashes bcrypt (migración `002_cuentas_demo.sql`). Cambie estas contraseñas antes de cualquier uso real.
+
+### Respaldos
+
+El servicio `cuidarteplus-respaldo` genera un respaldo completo (base de datos + documentos cifrados, con SHA-256) al iniciar y cada 24 horas, y conserva los últimos 7.
+
+```bash
+docker compose exec cuidarteplus-respaldo restaurar                    # lista los respaldos
+docker compose exec cuidarteplus-respaldo restaurar 20261203T024850Z   # restaura uno
+```
+
+## Aseguramiento de calidad y seguridad
 
 | Etapa | Herramienta | Qué verifica | Reporte HTML |
 |---|---|---|---|
@@ -56,19 +75,20 @@ Las pruebas automatizadas cubren los 34 casos de prueba del plan (CP-01 a CP-34)
 | Dependencias | Dependabot | Librerías e imágenes con vulnerabilidades | `reportes/dependabot/index.html` |
 | Código | SonarQube (local y Cloud) | Análisis estático, cobertura y Quality Gate | `reportes/sonarqube/*.html` |
 | Código | CodeQL | Vulnerabilidades por flujo de datos | `reportes/codeql/index.html` |
-| Unitarias, integración y API | Jest + Supertest | CP-04, 05, 11, 13, 14, 23, 24, 29, 30 y 31 | `reportes/jest/index.html` y `reportes/jest/cobertura/` |
-| Sistema, aceptación, usabilidad | Playwright + axe-core | CP-01–03, 07–10, 12, 15–22, 25, 26, 28, 32–34 | `reportes/playwright/index.html` |
+| Unitarias, integración y API | Jest + Supertest | CP-04, 05, 11, 13, 14, 23, 24, 29–31 y los nuevos CP-35 a CP-42 | `reportes/jest/index.html` y `reportes/jest/cobertura/` |
+| Sistema, aceptación, usabilidad | Playwright + axe-core | CP-01–03, 07–10, 12, 15–22, 25, 26, 28, 32–34 y CP-35 a CP-39 en la interfaz | `reportes/playwright/index.html` |
 | Rendimiento | k6 | CP-06 (CRUD) y CP-15 (200 usuarios) | `reportes/k6/*.html` |
-| Seguridad dinámica | OWASP ZAP | Sitio web y API (OpenAPI) | `reportes/zap/*.html` |
+| Seguridad dinámica | OWASP ZAP | Sitio web y API (OpenAPI) por HTTPS | `reportes/zap/*.html` |
 
 **Ejecutar todo en local** (requiere Docker, Node.js 20+, Python 3 y la CLI `gh`):
 
 ```bash
-cp .env.example .env            # completar JWT_SECRET
 ./sonar.sh up                   # opcional: SonarQube local en http://localhost:9000
 ./ejecutar-pruebas.sh           # genera reportes/index.html con todos los reportes
 ```
 
-**Pipeline CI/CD** (`.github/workflows/ci.yml`): en cada push y Pull Request ejecuta Gitleaks y Hadolint → Jest + SonarQube Cloud → ZAP, Playwright y k6 sobre el sistema en Docker → publica las imágenes en GHCR (solo en `main`) y reúne todos los reportes en el artefacto `reportes-html`. La rama `main` está protegida: exige Pull Request y que todos los checks aprueben.
+Durante las pruebas automatizadas todas las peticiones salen de la misma IP, por eso el script y el pipeline amplían los límites de peticiones por IP (`RATE_LIMIT_MAX`, `LOGIN_RATE_LIMIT_MAX`). El bloqueo de cuenta tras 5 intentos fallidos sigue activo y el límite por IP se prueba aparte (CP-13 V07).
 
-Los defectos conocidos se registran como pruebas de *falla esperada* con su identificador (INC-xx): el pipeline sigue en verde mientras el defecto exista y avisa cuando alguien lo corrige.
+**Pipeline CI/CD** (`.github/workflows/ci.yml`): en cada push y Pull Request ejecuta Gitleaks y Hadolint → Jest + SonarQube Cloud → ZAP, Playwright y k6 sobre el sistema en Docker con TLS → publica las imágenes en GHCR (solo en `main`) y reúne todos los reportes en el artefacto `reportes-html`. La rama `main` está protegida: exige Pull Request y que todos los checks aprueben.
+
+Los defectos que aún persisten se registran como pruebas de *falla esperada* con su identificador (INC-xx): el pipeline sigue en verde mientras el defecto exista y avisa cuando alguien lo corrige.

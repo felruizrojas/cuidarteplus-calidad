@@ -93,6 +93,16 @@ describe("RF-2.3 / RF-2.5 / RB-3 Gestión de pacientes por rol", () => {
     expect(res.body.length).toBeGreaterThanOrEqual(7);
   });
 
+  test("El listado de pacientes está paginado (20 por defecto, máx. 200) e informa el total en X-Total-Count", async () => {
+    const res = await request(app).get("/pacientes").query({ pagina: 1, por_pagina: 5 }).set("Authorization", `Bearer ${tokenMedico}`);
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBeLessThanOrEqual(5);
+    expect(Number(res.headers["x-total-count"])).toBeGreaterThanOrEqual(res.body.length);
+    const porDefecto = await request(app).get("/pacientes").set("Authorization", `Bearer ${tokenMedico}`);
+    expect(porDefecto.body.length).toBeLessThanOrEqual(20);
+    expect((await request(app).get("/pacientes").query({ por_pagina: 500 }).set("Authorization", `Bearer ${tokenMedico}`)).status).toBe(400);
+  });
+
   test("El paciente NO puede listar a todos los pacientes -> 403 (RB-1)", async () => {
     const res = await request(app).get("/pacientes").set("Authorization", `Bearer ${tokenPaciente}`);
     expect(res.status).toBe(403);

@@ -63,6 +63,12 @@ const updatePacienteSchema = yup
     return Object.values(value || {}).some((v) => v !== undefined);
   });
 
+// Paginación del listado de pacientes (evita respuestas que crecen sin límite, NFR-PERF-1/3)
+const paginacionSchema = yup.object().shape({
+  pagina: yup.number().typeError("pagina debe ser un número").integer().min(1, "pagina debe ser 1 o mayor").default(1),
+  por_pagina: yup.number().typeError("por_pagina debe ser un número").integer().min(1).max(200, "por_pagina no puede superar 200").default(20),
+});
+
 // Búsqueda de pacientes (RF-2.2): por RUT o por nombre
 const busquedaSchema = yup.object().shape({
   q: yup.string().trim().required("Ingrese un RUT o un nombre para buscar").min(2, "Ingrese al menos 2 caracteres").max(100, "La búsqueda no puede exceder 100 caracteres"),
@@ -73,4 +79,5 @@ module.exports = {
   pacienteSchema,
   updatePacienteSchema,
   busquedaSchema,
+  paginacionSchema,
 };

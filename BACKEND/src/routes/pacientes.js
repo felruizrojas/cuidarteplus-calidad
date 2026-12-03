@@ -7,7 +7,7 @@ const validate = require("../middleware/validate");
 const { validarIds } = require("../middleware/validarId");
 const { ruta, ErrorHttp } = require("../middleware/errores");
 const { autenticar, autorizar } = require("../middleware/auth");
-const { CAMPOS_PACIENTE, pacienteSchema, updatePacienteSchema, busquedaSchema } = require("../validations/pacientes");
+const { CAMPOS_PACIENTE, pacienteSchema, updatePacienteSchema, busquedaSchema, paginacionSchema } = require("../validations/pacientes");
 const { examenDePacienteSchema } = require("../validations/examenes");
 const { normalizeRut, rutValido } = require("../utils/rut");
 const { exigirAccesoPaciente, listarExamenesDePaciente, crearExamen } = require("../servicios/clinico");
@@ -17,6 +17,14 @@ const router = express.Router();
 validarIds(router, "id");
 router.use(autenticar);
 
+// Listado general: sin conteos (es la consulta más frecuente y la de la prueba de 200 usuarios, CP-15)
+const SELECT_PACIENTE_BASE = `
+  SELECT p.*, u.nombre_usuario
+    FROM pacientes p
+    LEFT JOIN usuarios u ON u.id = p.usuario_id AND u.eliminado_en IS NULL
+   WHERE p.eliminado_en IS NULL`;
+
+// Ficha y búsqueda: incluyen la cantidad de exámenes del paciente
 const SELECT_PACIENTE = `
   SELECT p.*, u.nombre_usuario,
          (SELECT COUNT(*)::int FROM examen_medico em WHERE em.paciente_id = p.id AND em.eliminado_en IS NULL) AS examenes_count
@@ -27,13 +35,23 @@ const SELECT_PACIENTE = `
 // Escapa los comodines de LIKE para que la búsqueda sea literal
 const literalLike = (texto) => texto.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-// Listado de pacientes (médico y administrador)
+// Listado de pacientes (médico y administrador), paginado: ?pagina=1&por_pagina=20 (máx. 200).
+// La respuesta sigue siendo un arreglo (compatibilidad) y el total viaja en la cabecera X-Total-Count.
 router.get(
   "/",
   autorizar("PACIENTES_LISTAR"),
+  validate(paginacionSchema, "query"),
   ruta(async (req, res) => {
-    const { rows } = await pool.query(`${SELECT_PACIENTE} ORDER BY p.id DESC`);
-    res.json(rows);
+    const { pagina, por_pagina } = req.query;
+    // Una sola consulta: el total se calcula con una función de ventana junto a la página pedida
+    const { rows } = await pool.query(
+      `SELECT * FROM (${SELECT_PACIENTE_BASE.replace("SELECT p.*,", "SELECT COUNT(*) OVER()::int AS total_registros, p.*,")}) t
+        ORDER BY t.id DESC LIMIT $1 OFFSET $2`,
+      [por_pagina, (pagina - 1) * por_pagina]
+    );
+    res.set("X-Total-Count", String(rows[0]?.total_registros ?? 0));
+    res.set("X-Pagina", String(pagina));
+    res.json(rows.map(({ total_registros, ...paciente }) => paciente));
   })
 );
 

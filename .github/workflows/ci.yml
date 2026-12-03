@@ -18,8 +18,12 @@ permissions:
 # Puertos fijos para que local y pipeline usen las mismas direcciones
 env:
   PORT_POSTGRES: 15443
-  PORT_BACKEND: 4445
   PORT_FRONTEND: 3334
+  PORT_FRONTEND_HTTP: 3333
+  # Todas las peticiones de las pruebas salen de la misma IP: se amplían los límites por IP
+  # (el bloqueo por cuenta tras 5 intentos fallidos sigue activo y se prueba en CP-13)
+  RATE_LIMIT_MAX: 100000
+  LOGIN_RATE_LIMIT_MAX: 100000
 
 jobs:
   # -------------------------------------------------------------------
@@ -64,9 +68,9 @@ jobs:
         run: |
           mkdir -p reportes/hadolint
           rc=0
-          for d in BACKEND FRONTEND; do
-            docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --format json - < "$d/Dockerfile" > "reportes/hadolint/$d.json" || rc=1
-            echo "== $d/Dockerfile" && cat "reportes/hadolint/$d.json" && echo
+          for d in BACKEND FRONTEND infra/certificados; do
+            docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --format json - < "$d/Dockerfile" > "reportes/hadolint/$(basename "$d").json" || rc=1
+            echo "== $d/Dockerfile" && cat "reportes/hadolint/$(basename "$d").json" && echo
           done
           python3 scripts/reportes/generar_html.py hadolint
           exit $rc
@@ -96,7 +100,12 @@ jobs:
       - name: Partir sin los reportes versionados (se regeneran en esta ejecución)
         run: rm -rf reportes
 
-      - name: Encender la base de datos de pruebas
+      - name: Generar los secretos propios de esta ejecución (JWT y clave de cifrado de documentos)
+        run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "DOCUMENTOS_CLAVE=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Encender la base de datos de pruebas (con TLS obligatorio)
         run: docker compose up -d --wait cuidarteplus-postgres-et
 
       - name: Esperar a que la base de datos termine de cargar los datos iniciales
@@ -155,19 +164,18 @@ jobs:
       - name: Partir sin los reportes versionados (se regeneran en esta ejecución)
         run: rm -rf reportes
 
-      - name: Generar un JWT_SECRET propio de esta ejecución
-        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Generar los secretos propios de esta ejecución (JWT y clave de cifrado de documentos)
+        run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "DOCUMENTOS_CLAVE=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
       - name: Construir y encender Cuidarte+ completo con Docker
         run: docker compose up -d --build --wait || docker compose up -d --wait
 
-      - name: Esperar a que la API y el frontend respondan
+      - name: Esperar a que la API y el frontend respondan por HTTPS
         run: |
-          for _ in $(seq 1 30); do
-            curl -sf -X POST http://localhost:4445/autenticacion/login \
-              -H "Content-Type: application/json" \
-              -d '{"nombre_usuario":"admin","password":"admin"}' > /dev/null \
-            && curl -sf http://localhost:3334 > /dev/null && exit 0
+          for _ in $(seq 1 60); do
+            curl -sfk https://localhost:3334/api/salud > /dev/null && curl -sfk https://localhost:3334/login > /dev/null && exit 0
             sleep 2
           done
           docker compose logs && echo "Cuidarte+ no respondió a tiempo" && exit 1
@@ -183,9 +191,9 @@ jobs:
         run: |
           mkdir -p reportes/zap && sudo chown 1000:1000 reportes/zap # usuario zap del contenedor
           docker run --rm --network host -v "$PWD/reportes/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t http://localhost:3334 -r zap-web.html -J zap-web.json -I
+            zap-baseline.py -t https://localhost:3334 -r zap-web.html -J zap-web.json -I
           docker run --rm --network host -v "$PWD/reportes/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-api-scan.py -t http://localhost:4445/openapi.json -f openapi -r zap-api.html -J zap-api.json -I
+            zap-api-scan.py -t https://localhost:3334/api/openapi.json -f openapi -O https://localhost:3334/api -r zap-api.html -J zap-api.json -I
 
       # --- Sistema, aceptación, seguridad, usabilidad y resiliencia (Playwright + axe-core) ---
       - name: Instalar Playwright y los navegadores (Chromium, Firefox, WebKit y Edge)
@@ -256,8 +264,6 @@ jobs:
         with:
           context: ./FRONTEND
           push: true
-          build-args: |
-            VITE_API_URL=http://localhost:4445
           tags: |
             ghcr.io/${{ env.OWNER }}/cuidarteplus-frontend:latest
             ghcr.io/${{ env.OWNER }}/cuidarteplus-frontend:${{ github.sha }}

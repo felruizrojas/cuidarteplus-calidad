@@ -45,6 +45,7 @@ export default function Home() {
   // Estados para médico
   const [examenes, setExamenes] = useState([]);
   const [pacientes, setPacientes] = useState([]);
+  const [totalPacientes, setTotalPacientes] = useState(0);
 
   // Estados para paciente
   const [examenesPaciente, setExamenesPaciente] = useState([]);
@@ -64,6 +65,8 @@ export default function Home() {
         ]);
         setExamenes(examenesRes.data || []);
         setPacientes(pacientesRes.data || []);
+        // v2.0: el listado está paginado; el total de pacientes viene en la cabecera X-Total-Count
+        setTotalPacientes(Number(pacientesRes.headers?.["x-total-count"] ?? (pacientesRes.data || []).length));
       } else if (role === "paciente" && user?.pacienteId) {
         const { data } = await api
           .get(`/pacientes/${user.pacienteId}/examenes`)
@@ -102,11 +105,11 @@ export default function Home() {
       examenesTotales: examenes.length,
       examenesEsteMes: examenesEsteMes.length,
       pacientesAtendidos: pacientesAtendidosIds.size,
-      pacientesTotales: pacientes.length,
+      pacientesTotales: totalPacientes,
       ultimosPacientes,
       ultimosExamenes,
     };
-  }, [examenes, pacientes]);
+  }, [examenes, pacientes, totalPacientes]);
 
   // Exámenes filtrados para paciente
   const examenesFiltrados = useMemo(() => {

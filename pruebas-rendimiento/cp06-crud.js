@@ -5,7 +5,10 @@
 import http from "k6/http";
 import { check } from "k6";
 
-const BASE_URL = __ENV.BASE_URL || "http://localhost:4445";
+// v2.0: la API se consume por HTTPS a través de Nginx (/api); el certificado es de la CA local
+const BASE_URL = __ENV.BASE_URL || "https://localhost:3334/api";
+const CLAVE_MEDICO = __ENV.CLAVE_MEDICO || "Medico.Cuidarte2026!";
+const CLAVE_ADMIN = __ENV.CLAVE_ADMIN || "Admin.Cuidarte2026!";
 const DURACION = __ENV.DURACION || "30s";
 const VUS = Number(__ENV.VUS || 10);
 const segundos = Number.parseInt(DURACION, 10);
@@ -13,6 +16,7 @@ const segundos = Number.parseInt(DURACION, 10);
 const OPERACIONES = ["listar_pacientes", "crear_examen", "leer_examen", "actualizar_examen", "eliminar_examen"];
 
 export const options = {
+  insecureSkipTLSVerify: true,
   summaryTrendStats: ["avg", "min", "med", "max", "p(90)", "p(95)", "p(99)"],
   scenarios: Object.fromEntries(
     OPERACIONES.map((op, i) => [
@@ -36,10 +40,10 @@ function login(usuario, clave) {
 }
 
 export function setup() {
-  const medico = login("medico", "medico");
-  const admin = login("admin", "admin");
+  const medico = login("medico", CLAVE_MEDICO);
+  const admin = login("admin", CLAVE_ADMIN);
   const h = { headers: { Authorization: `Bearer ${medico}`, "Content-Type": "application/json" } };
-  const examen = http.post(`${BASE_URL}/examenes`, JSON.stringify({ tipo_examen_medico_id: 1, paciente_id: 1, diagnosis: "Base CP-06" }), h);
+  const examen = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 1, diagnosis: "Base CP-06" }), h);
   return { medico, admin, examenId: examen.json("id") };
 }
 
@@ -52,7 +56,7 @@ export function listar_pacientes(d) {
 }
 
 export function crear_examen(d) {
-  const r = http.post(`${BASE_URL}/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, paciente_id: 1, diagnosis: "Carga CP-06" }), {
+  const r = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Carga CP-06" }), {
     headers: cabeceras(d.medico), tags: medida("crear_examen").tags,
   });
   check(r, { "crear examen 201": (x) => x.status === 201 });
@@ -71,12 +75,12 @@ export function actualizar_examen(d) {
 }
 
 export function eliminar_examen(d) {
-  // Se crea un examen auxiliar (no se mide) y se mide solo su eliminación.
-  // La eliminación la hace el administrador: hoy el médico no puede eliminar (INC-14).
-  const aux = http.post(`${BASE_URL}/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, paciente_id: 1, diagnosis: "Para eliminar" }), {
+  // Se crea un examen auxiliar (no se mide) y se mide solo su eliminación lógica.
+  // v2.0: el médico puede eliminar exámenes (RF-3.3, INC-14 corregido).
+  const aux = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Para eliminar" }), {
     headers: cabeceras(d.medico), tags: { op: "auxiliar", medida: "no" },
   });
-  const r = http.del(`${BASE_URL}/examenes/${aux.json("id")}`, null, { headers: cabeceras(d.admin), tags: medida("eliminar_examen").tags });
+  const r = http.del(`${BASE_URL}/examenes/${aux.json("id")}`, null, { headers: cabeceras(d.medico), tags: medida("eliminar_examen").tags });
   check(r, { "eliminar examen 200": (x) => x.status === 200 });
 }
 
