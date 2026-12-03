@@ -66,6 +66,9 @@ export default function MisResultados() {
         <Typography variant="h5" component="h1" color="primary">
           Mis Resultados Médicos
         </Typography>
+        <Typography className="!pt-1 !mt-0 text-gray-800">
+          Aquí puedes ver todos tus exámenes médicos y descargar los documentos asociados.
+        </Typography>
         <Stack direction="row" spacing={2} alignItems="center" role="status">
           <CircularProgress size={28} aria-label="Cargando" />
           <Typography color="text.secondary">Cargando sus resultados...</Typography>
