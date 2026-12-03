@@ -78,7 +78,7 @@ describe("CP-38 · Matriz de control de acceso: endpoint × rol", () => {
   });
 });
 
-describe("CP-38 · Escalamiento de privilegios sobre la propia cuenta (INC-23)", () => {
+describe("CP-38 · Escalamiento de privilegios sobre la propia cuenta — corregido v2.0 (INC-23)", () => {
   test("CP-38 V01 · El médico no puede asignarse el rol administrador (403) y queda una alerta", async () => {
     const medico = await crearUsuario(tokens.admin, 2);
     const t = (await request(app).post("/autenticacion/login").send({ nombre_usuario: medico.nombre_usuario, password: medico.clave })).body.token;

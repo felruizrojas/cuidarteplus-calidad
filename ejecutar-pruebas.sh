@@ -94,7 +94,10 @@ for s in cp06-crud cp15-concurrencia; do
   registrar "k6 $s" "exit ${PIPESTATUS[0]}"
 done
 
-etapa "9/9 CodeQL y Dependabot (GitHub) + índice"
+etapa "9/9 npm audit, CodeQL y Dependabot (GitHub) + índice"
+mkdir -p "$R/npm-audit"
+for p in BACKEND FRONTEND pruebas-e2e; do (cd "$p" && npm audit --package-lock-only --json > "$R/npm-audit/$p.json"); done
+$G npm-audit && registrar "npm audit" "generado"
 $G codeql && registrar "CodeQL" "generado"
 $G dependabot && registrar "Dependabot" "generado"
 $G indice

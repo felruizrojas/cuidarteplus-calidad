@@ -10,7 +10,7 @@
 
 Las consultas a GitHub usan la CLI `gh` si está disponible o la variable GITHUB_TOKEN.
 """
-import base64, datetime, html, json, os, shutil, subprocess, sys, urllib.parse, urllib.request
+import base64, datetime, html, json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 from collections import Counter
 
 AHORA = datetime.datetime.now().strftime("%d-%m-%Y %H:%M")
@@ -37,7 +37,7 @@ a{color:var(--azul)}
 
 # ------------------------------------------------------------------ Validación de entradas
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-RUTA_API = __import__("re").compile(r"^repos/[\w.-]+/[\w.-]+/[\w/-]+(\?[\w=&.-]+)?$")
+RUTA_API = __import__("re").compile(r"^repos/[\w.-]+/[\w.-]+/[\w/-]+(\?[\w=&.%-]+)?$")
 
 
 def ruta_segura(ruta):
@@ -168,7 +168,10 @@ def sonarqube(salida, url, proyecto, usuario=None, clave=None, titulo=None):
 
 # ------------------------------------------------------------------ CodeQL
 def codeql(salida, repo):
-    alertas = gh_api(f"repos/{repo}/code-scanning/alerts?state=open&per_page=100")
+    # CODEQL_RAMA (opcional) consulta las alertas de una rama, p. ej. eft-v2 (por defecto, la rama principal)
+    rama = os.environ.get("CODEQL_RAMA", "")
+    filtro = f"&ref=refs%2Fheads%2F{rama}" if re.fullmatch(r"[\w.-]+", rama or "-") and rama else ""
+    alertas = gh_api(f"repos/{repo}/code-scanning/alerts?state=open&per_page=100{filtro}")
     guardar_json(salida, "alertas.json", alertas)
     analisis = gh_api(f"repos/{repo}/code-scanning/analyses?per_page=5")
     por_regla = Counter((a["rule"]["id"], a["rule"].get("security_severity_level") or a["rule"]["severity"], a["rule"]["description"]) for a in alertas)
@@ -211,6 +214,28 @@ def dependabot(salida, repo):
 
 
 
+# ------------------------------------------------------------------ npm audit (dependencias de la rama)
+PROYECTOS_NPM = ("BACKEND", "FRONTEND", "pruebas-e2e")
+
+
+def npm_audit(salida):
+    """Reporte de `npm audit --package-lock-only --json` de cada proyecto (reportes/npm-audit/<proyecto>.json).
+    A diferencia de Dependabot (que solo analiza la rama principal), refleja las dependencias de la rama actual."""
+    filas, resumen = [], []
+    for proyecto in PROYECTOS_NPM:
+        datos = _leer(os.path.join(R, "npm-audit", f"{proyecto}.json")) or {}
+        meta = (datos.get("metadata") or {}).get("vulnerabilities", {})
+        resumen.append((proyecto, meta))
+        for nombre, v in sorted((datos.get("vulnerabilities") or {}).items()):
+            via = ", ".join(x.get("title", "") for x in v.get("via", []) if isinstance(x, dict))[:160]
+            filas.append([html.escape(proyecto), html.escape(nombre), sev(v.get("severity", "")), html.escape(v.get("range", "")), html.escape(via or "dependencia transitiva")])
+    cuerpo = tarjetas([(f"{p}: críticas + altas", m.get("critical", 0) + m.get("high", 0)) for p, m in resumen] +
+                      [(f"{p}: total", m.get("total", 0)) for p, m in resumen])
+    cuerpo += '<div class="caja">Comando: <code>npm audit --package-lock-only --json</code> en cada proyecto. Compara las versiones exactas del package-lock.json con la base de avisos de seguridad de npm (OWASP A06: componentes vulnerables y desactualizados).</div>'
+    cuerpo += "<h3>Vulnerabilidades</h3>" + (tabla(["Proyecto", "Paquete", "Severidad", "Versiones afectadas", "Aviso"], filas) if filas else '<div class="caja"><span class="ok">Sin vulnerabilidades conocidas en ninguno de los tres proyectos.</span></div>')
+    pagina("npm audit · Dependencias de la rama", "Actividad 1 · Componentes vulnerables", cuerpo, salida)
+
+
 # ------------------------------------------------------------------ Resumen por caso de prueba
 CASOS = [
     ("CP-01", "Autenticación de usuario", "Funcional – Sistema", "Playwright"),
@@ -247,6 +272,16 @@ CASOS = [
     ("CP-32", "Aceptación: paciente consulta y descarga", "Funcional – Aceptación", "Playwright"),
     ("CP-33", "Aceptación: médico registra paciente, examen y documento", "Funcional – Aceptación", "Playwright"),
     ("CP-34", "Aceptación: administrador gestiona usuarios y auditoría", "Funcional – Aceptación", "Playwright"),
+    # Casos nuevos de la iteración v2.0 (EFT)
+    ("CP-35", "Búsqueda de pacientes por RUT o nombre (RF-2.2)", "Funcional – Integración y Sistema", "Jest + Supertest + Playwright"),
+    ("CP-36", "Exámenes desde la ficha del paciente (NFR-USAB-4)", "Funcional – Integración y Sistema", "Jest + Supertest + Playwright"),
+    ("CP-37", "Carga múltiple de documentos y formatos (RF-4.3)", "Funcional – Integración y Sistema", "Jest + Supertest + Playwright"),
+    ("CP-38", "Matriz de control de acceso por rol (NFR-SEG-4)", "No funcional – Seguridad", "Jest + Supertest + Playwright"),
+    ("CP-39", "Refresh token, rotación y revocación (RF-1.2)", "No funcional – Seguridad", "Jest + Supertest + Playwright"),
+    ("CP-40", "Cifrado de documentos en reposo (NFR-SEG-3)", "No funcional – Seguridad", "Jest"),
+    ("CP-41", "Eliminación lógica (criterio de RF-3)", "Funcional – Integración", "Jest + Supertest"),
+    ("CP-42", "Auditoría de alertas de seguridad e inmutabilidad (RF-5.1)", "No funcional – Seguridad", "Jest + Supertest"),
+    ("CP-43", "Migraciones versionadas y robustez ante fallas (NFR-DIS-2)", "No funcional – Mantenibilidad", "Jest + Supertest"),
 ]
 
 
@@ -274,6 +309,8 @@ def resumen_casos(carpeta):
             d["sin_ejecutar"] += 1
         elif aprobada:
             d["aprobadas"] += 1
+            if "corregido" in titulo:
+                d.setdefault("corregidas", set()).update(re.findall(r"INC-\d{2}", titulo))
         else:
             d["no_aprobadas"] += 1
             d["incidencias"].update(re.findall(r"INC-\d{2}", titulo))
@@ -281,7 +318,9 @@ def resumen_casos(carpeta):
     jest = _leer(os.path.join(carpeta, "jest", "resultados.json"))
     for suite in (jest or {}).get("testResults", []):
         for t in suite.get("assertionResults", []):
-            esperado_falla = "(INC-" in t["title"]
+            # Un título con (INC-xx) es una prueba de falla esperada (defecto abierto), salvo que diga
+            # "corregido": esas son pruebas de regresión de defectos ya corregidos en la v2.0
+            esperado_falla = "(INC-" in t["title"] and "corregido" not in t["title"]
             anotar(t["title"], t["status"] == "passed" and not esperado_falla)
 
     pw = _leer(os.path.join(carpeta, "playwright-resultados.json"))
@@ -317,15 +356,22 @@ def resumen_casos(carpeta):
 
     dep = _leer(os.path.join(carpeta, "dependabot", "alertas.json"))
     cq = _leer(os.path.join(carpeta, "codeql", "alertas.json"))
-    if dep is not None:
+    auditorias = {p: _leer(os.path.join(carpeta, "npm-audit", f"{p}.json")) for p in ("BACKEND", "FRONTEND")}
+    if all(auditorias.values()):
+        # Se prefiere npm audit: refleja la rama evaluada (Dependabot solo analiza la rama principal)
+        for parte, datos in auditorias.items():
+            m = datos.get("metadata", {}).get("vulnerabilities", {})
+            anotar(f"CP-27 npm audit {parte} sin críticas ni altas — corregido v2.0 (INC-37)", m.get("critical", 0) + m.get("high", 0) == 0)
+    elif dep is not None:
         for parte in ["BACKEND", "FRONTEND"]:
             graves = [a for a in dep if a["dependency"]["manifest_path"].startswith(parte) and a["security_advisory"]["severity"] in ("critical", "high")]
             anotar(f"CP-27 Dependabot {parte} sin críticas ni altas (INC-37)", not graves)
     if cq is not None:
         altas = [a for a in cq if (a["rule"].get("security_severity_level") or "") in ("critical", "high")]
-        anotar("CP-27 SonarQube y CodeQL sin hallazgos de severidad alta (INC-31)", not altas)
+        anotar("CP-27 CodeQL sin hallazgos de severidad alta — corregido v2.0 (INC-31)", not altas)
     for d in r.values():
         d["incidencias"] = sorted(d["incidencias"])
+        d["corregidas"] = sorted(d.get("corregidas", set()))
     return r
 
 
@@ -348,10 +394,11 @@ def tabla_casos(carpeta):
         if d["total"] and d["no_aprobadas"] == 0:
             tot["casos_ok"] += 1
         sin = f" ({d['sin_ejecutar']} sin ejecutar)" if d["sin_ejecutar"] else ""
-        filas.append([cp, html.escape(nombre), html.escape(tipo), html.escape(herr), f"{d['aprobadas']} de {d['total']}{sin}", estado, ", ".join(d["incidencias"]) or "—"])
+        filas.append([cp, html.escape(nombre), html.escape(tipo), html.escape(herr), f"{d['aprobadas']} de {d['total']}{sin}", estado,
+                      ", ".join(d["incidencias"]) or "—", ", ".join(d["corregidas"]) or "—"])
     cab = tarjetas([("casos de prueba", len(CASOS)), ("casos aprobados", tot["casos_ok"]), ("casos no aprobados", tot["casos_no"]),
                     ("verificaciones", tot["total"]), ("verificaciones aprobadas", tot["aprobadas"]), ("no aprobadas (defectos)", tot["no_aprobadas"])])
-    return cab + tabla(["Caso", "Nombre", "Tipo", "Herramienta", "Verificaciones aprobadas", "Resultado", "Incidencias"], filas)
+    return cab + tabla(["Caso", "Nombre", "Tipo", "Herramienta", "Verificaciones aprobadas", "Resultado", "Incidencias abiertas", "Corregidas en v2.0"], filas)
 
 # ------------------------------------------------------------------ Índice
 def indice(carpeta):
@@ -360,7 +407,8 @@ def indice(carpeta):
     entradas = [
         ("Actividad 1", "Gitleaks", "Secretos en el historial de Git", "gitleaks/index.html"),
         ("Actividad 1", "Hadolint", "Buenas prácticas en Dockerfiles", "hadolint/index.html"),
-        ("Actividad 1", "Dependabot", "Dependencias e imágenes vulnerables", "dependabot/index.html"),
+        ("Actividad 1", "npm audit", "Dependencias vulnerables de la rama evaluada", "npm-audit/index.html"),
+        ("Actividad 1", "Dependabot", "Dependencias e imágenes vulnerables (rama principal)", "dependabot/index.html"),
         ("Actividad 2", "SonarQube (local)", "Análisis estático, cobertura y Quality Gate", "sonarqube/local.html"),
         ("Actividad 4", "SonarQube Cloud", "Quality Gate del pipeline", "sonarqube/cloud.html"),
         ("Actividad 2", "CodeQL", "Análisis de seguridad por flujo de datos", "codeql/index.html"),
@@ -381,7 +429,7 @@ def indice(carpeta):
     cuerpo += "(<code>./ejecutar-pruebas.sh</code> en local o el pipeline <code>.github/workflows/ci.yml</code> en GitHub Actions). "
     cuerpo += "Esta página reúne los enlaces a todos los reportes de la última ejecución.</div>"
     cuerpo += tabla(["Actividad", "Herramienta", "Qué evalúa", "Estado"], filas)
-    cuerpo += "<h3>Resultado por caso de prueba (CP-01 a CP-34)</h3>"
+    cuerpo += "<h3>Resultado por caso de prueba (CP-01 a CP-43)</h3>"
     cuerpo += '<div class="caja">Cada caso se compone de varias verificaciones (una por resultado esperado de su ficha). Un caso se aprueba solo si se cumplen todas. Las verificaciones no aprobadas corresponden a defectos registrados (INC-xx); en las pruebas se marcan como <i>falla esperada</i> para que el pipeline detecte cuando se corrijan.</div>'
     cuerpo += tabla_casos(carpeta)
     pagina("Cuidarte+ · Reportes de calidad y seguridad", "Índice de reportes HTML", cuerpo, os.path.join(carpeta, "index.html"))
@@ -414,6 +462,8 @@ def main(a):
         sonarqube(os.path.join(R, "sonarqube", f"{modo}.html"), url, proyecto, usuario, clave, titulo)
     elif cmd == "codeql":
         codeql(os.path.join(R, "codeql", "index.html"), REPO)
+    elif cmd == "npm-audit":
+        npm_audit(os.path.join(R, "npm-audit", "index.html"))
     elif cmd == "dependabot":
         dependabot(os.path.join(R, "dependabot", "index.html"), REPO)
     elif cmd == "indice":

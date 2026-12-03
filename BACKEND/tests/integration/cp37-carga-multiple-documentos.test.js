@@ -72,7 +72,7 @@ describe("CP-37 · Carga múltiple en una sola operación", () => {
 });
 
 describe("CP-37 · Rechazos controlados (sin errores 500)", () => {
-  test("CP-37 V07 · Un ejecutable (.exe) se rechaza con 415 e indica los formatos permitidos (INC-11)", async () => {
+  test("CP-37 V07 · Un ejecutable (.exe) se rechaza con 415 e indica los formatos permitidos — corregido v2.0 (INC-11)", async () => {
     const res = await subirDocumentos(tokenMedico, examen.id, [{ nombre: "virus.exe", contenido: ARCHIVOS.exe }]);
     expect(res.status).toBe(415);
     expect(res.body.formatos_permitidos).toEqual(expect.arrayContaining(["pdf", "doc", "ppt", "jpg", "png"]));

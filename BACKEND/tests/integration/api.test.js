@@ -179,7 +179,7 @@ describe("RF-5.1 Auditoría", () => {
 // Son pruebas normales: deben pasar. Quedan como pruebas de REGRESIÓN.
 // ---------------------------------------------------------------------------
 describe("NFR-SEG-4 / RB-2 Solo un administrador gestiona usuarios", () => {
-  test("DEF-01 (INC-24): sin token NO se puede eliminar un usuario -> 401", async () => {
+  test("DEF-01: sin token NO se puede eliminar un usuario -> 401 — corregido (INC-24)", async () => {
     const victima = await crearUsuarioDePrueba(tokenAdmin);
     const res = await request(app).delete(`/usuarios/${victima.id}`);
     expect(res.status).toBe(401);
@@ -187,13 +187,13 @@ describe("NFR-SEG-4 / RB-2 Solo un administrador gestiona usuarios", () => {
     expect(sigue.rows).toHaveLength(1);
   });
 
-  test("DEF-01 (INC-24): un médico NO puede eliminar usuarios -> 403", async () => {
+  test("DEF-01: un médico NO puede eliminar usuarios -> 403 — corregido (INC-24)", async () => {
     const victima = await crearUsuarioDePrueba(tokenAdmin);
     const res = await request(app).delete(`/usuarios/${victima.id}`).set("Authorization", `Bearer ${tokenMedico}`);
     expect(res.status).toBe(403);
   });
 
-  test("DEF-02 (INC-22): un paciente NO puede crear un usuario administrador -> 403", async () => {
+  test("DEF-02: un paciente NO puede crear un usuario administrador -> 403 — corregido (INC-22)", async () => {
     const id = sufijo();
     const res = await request(app)
       .post("/usuarios")

@@ -77,7 +77,7 @@ test("CP-10 V10 · El campo no declarado usuario_id se rechaza o se ignora en PU
   expect(r.status() === 400 || usuarioId === "NULL").toBe(true);
 });
 
-test("CP-10 V11 · OWASP ZAP no reporta alertas de riesgo alto ni medio (INC-21)", async () => {
+test("CP-10 V11 · OWASP ZAP no reporta alertas de riesgo alto ni medio — persiste parcialmente (INC-21)", async () => {
   const dir = path.join(__dirname, "..", "..", "..", "reportes", "zap");
   const archivos = ["zap-web.json", "zap-api.json"].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f));
   test.skip(archivos.length === 0, "Aún no existen los reportes de ZAP (se generan con zap-baseline.py y zap-api-scan.py)");

@@ -20,7 +20,7 @@ function respuestaFalsa() {
   return res;
 }
 
-describe("CP-43 · Migraciones versionadas (INC-34)", () => {
+describe("CP-43 · Migraciones versionadas — corregido v2.0 (INC-34)", () => {
   test("CP-43 V01 · Volver a ejecutar las migraciones no cambia nada (son idempotentes)", async () => {
     const antes = (await pool.query("SELECT version, sha256 FROM schema_migraciones ORDER BY version")).rows;
     await migrar({ silencioso: true });

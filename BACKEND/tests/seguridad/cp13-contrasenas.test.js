@@ -12,7 +12,7 @@ async function registrar(clave) {
 
 describe("CP-13 · Política de contraseñas y hashing", () => {
   test.each([["123456"], ["abcdefgh"], ["Abcdefgh123"]])(
-    "CP-13 V · El registro con la contraseña débil %s se rechaza (400) (INC-30)",
+    "CP-13 V · El registro con la contraseña débil %s se rechaza (400) — corregido v2.0 (INC-30)",
     async (clave) => {
       const res = await registrar(clave);
       expect(res.status).toBe(400);

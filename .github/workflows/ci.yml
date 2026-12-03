@@ -300,6 +300,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           rm -rf reportes && mv reportes-nuevos reportes
+          mkdir -p reportes/npm-audit
+          for p in BACKEND FRONTEND pruebas-e2e; do (cd "$p" && npm audit --package-lock-only --json > "../reportes/npm-audit/$p.json" || true); done
+          python3 scripts/reportes/generar_html.py npm-audit
           python3 scripts/reportes/generar_html.py sonarqube cloud || true
           python3 scripts/reportes/generar_html.py codeql || true
           python3 scripts/reportes/generar_html.py indice

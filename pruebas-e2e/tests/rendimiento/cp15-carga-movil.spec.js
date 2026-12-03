@@ -26,7 +26,7 @@ async function medirLCP(page, ruta) {
 // v2.0: se informa la MEDIANA de 3 mediciones con caché fría (como recomienda Lighthouse para reducir
 // la variabilidad de una sola carga)
 for (const [ruta, rol] of [["/login", null], ["/home", "paciente"], ["/mis-resultados", "paciente"]]) {
-  test(`CP-15 · LCP de ${ruta} en celular con 4G lenta es menor a 2 s (NFR-PERF-2) (INC-39)`, async ({ page }) => {
+  test(`CP-15 · LCP de ${ruta} en celular con 4G lenta es menor a 2 s (NFR-PERF-2) — corregido v2.0 (INC-39)`, async ({ page }) => {
     test.setTimeout(120000);
     if (rol) await iniciarSesionComo(page, rol);
     const mediciones = [];

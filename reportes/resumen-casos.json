@@ -1,42 +1,52 @@
 {
- "generado": "03-12-2026 09:45",
+ "generado": "03-12-2026 10:17",
  "casos": {
   "CP-01": {
    "total": 4,
    "aprobadas": 4,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-02": {
    "total": 4,
    "aprobadas": 4,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-09"
+   ]
   },
   "CP-03": {
    "total": 7,
    "aprobadas": 7,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-10",
+    "INC-11"
+   ]
   },
   "CP-04": {
    "total": 5,
-   "aprobadas": 3,
-   "no_aprobadas": 2,
+   "aprobadas": 5,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-05"
    ]
   },
   "CP-05": {
    "total": 7,
-   "aprobadas": 3,
-   "no_aprobadas": 4,
+   "aprobadas": 7,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-18"
    ]
   },
@@ -45,44 +55,64 @@
    "aprobadas": 5,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-07": {
    "total": 6,
    "aprobadas": 6,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-42",
+    "INC-43"
+   ]
   },
   "CP-08": {
    "total": 26,
    "aprobadas": 26,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-44",
+    "INC-45"
+   ]
   },
   "CP-09": {
    "total": 7,
    "aprobadas": 7,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-46",
+    "INC-47"
+   ]
   },
   "CP-10": {
-   "total": 11,
-   "aprobadas": 10,
+   "total": 16,
+   "aprobadas": 15,
    "no_aprobadas": 1,
    "sin_ejecutar": 0,
    "incidencias": [
     "INC-21"
+   ],
+   "corregidas": [
+    "INC-19",
+    "INC-20",
+    "INC-21",
+    "INC-27"
    ]
   },
   "CP-11": {
    "total": 10,
-   "aprobadas": 6,
-   "no_aprobadas": 4,
+   "aprobadas": 10,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-23",
     "INC-24",
     "INC-25",
@@ -96,14 +126,20 @@
    "sin_ejecutar": 0,
    "incidencias": [
     "INC-28"
+   ],
+   "corregidas": [
+    "INC-27",
+    "INC-28",
+    "INC-29"
    ]
   },
   "CP-13": {
    "total": 8,
-   "aprobadas": 2,
-   "no_aprobadas": 6,
+   "aprobadas": 8,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-29",
     "INC-30",
     "INC-31"
@@ -111,10 +147,11 @@
   },
   "CP-14": {
    "total": 15,
-   "aprobadas": 12,
-   "no_aprobadas": 3,
+   "aprobadas": 15,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-06",
     "INC-07",
     "INC-08"
@@ -125,72 +162,94 @@
    "aprobadas": 6,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-39"
+   ]
   },
   "CP-16": {
    "total": 4,
    "aprobadas": 4,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-35"
+   ]
   },
   "CP-17": {
    "total": 5,
    "aprobadas": 5,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-18": {
    "total": 6,
    "aprobadas": 6,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-06",
+    "INC-13"
+   ]
   },
   "CP-19": {
    "total": 3,
    "aprobadas": 3,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-20": {
    "total": 6,
    "aprobadas": 6,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-14",
+    "INC-15"
+   ]
   },
   "CP-21": {
    "total": 4,
    "aprobadas": 4,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-16"
+   ]
   },
   "CP-22": {
    "total": 1,
    "aprobadas": 1,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-23": {
    "total": 5,
-   "aprobadas": 2,
-   "no_aprobadas": 3,
+   "aprobadas": 5,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-32"
    ]
   },
   "CP-24": {
    "total": 6,
-   "aprobadas": 4,
-   "no_aprobadas": 2,
+   "aprobadas": 6,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-33",
     "INC-34"
    ]
@@ -200,21 +259,27 @@
    "aprobadas": 15,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-35",
+    "INC-36"
+   ]
   },
   "CP-26": {
    "total": 9,
    "aprobadas": 9,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-27": {
    "total": 3,
-   "aprobadas": 0,
-   "no_aprobadas": 3,
+   "aprobadas": 3,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-31",
     "INC-37"
    ]
@@ -224,32 +289,38 @@
    "aprobadas": 4,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-41"
+   ]
   },
   "CP-29": {
    "total": 19,
-   "aprobadas": 17,
-   "no_aprobadas": 2,
+   "aprobadas": 19,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-01"
    ]
   },
   "CP-30": {
    "total": 16,
-   "aprobadas": 6,
-   "no_aprobadas": 10,
+   "aprobadas": 16,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-02"
    ]
   },
   "CP-31": {
    "total": 10,
-   "aprobadas": 7,
-   "no_aprobadas": 3,
+   "aprobadas": 10,
+   "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": [
+   "incidencias": [],
+   "corregidas": [
     "INC-03",
     "INC-04"
    ]
@@ -259,21 +330,100 @@
    "aprobadas": 1,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
   },
   "CP-33": {
    "total": 1,
    "aprobadas": 1,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": [
+    "INC-17"
+   ]
   },
   "CP-34": {
    "total": 1,
    "aprobadas": 1,
    "no_aprobadas": 0,
    "sin_ejecutar": 0,
-   "incidencias": []
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-35": {
+   "total": 17,
+   "aprobadas": 17,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-36": {
+   "total": 14,
+   "aprobadas": 14,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-37": {
+   "total": 15,
+   "aprobadas": 15,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": [
+    "INC-11"
+   ]
+  },
+  "CP-38": {
+   "total": 107,
+   "aprobadas": 107,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-39": {
+   "total": 12,
+   "aprobadas": 12,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-40": {
+   "total": 8,
+   "aprobadas": 8,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-41": {
+   "total": 5,
+   "aprobadas": 5,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-42": {
+   "total": 7,
+   "aprobadas": 7,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
+  },
+  "CP-43": {
+   "total": 20,
+   "aprobadas": 20,
+   "no_aprobadas": 0,
+   "sin_ejecutar": 0,
+   "incidencias": [],
+   "corregidas": []
   }
  }
 }
