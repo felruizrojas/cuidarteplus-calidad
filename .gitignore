@@ -25,3 +25,11 @@ BACKEND/uploads/*
 !BACKEND/uploads/documentos/
 BACKEND/uploads/documentos/*
 !BACKEND/uploads/documentos/.gitkeep
+
+# Copias de conflicto que crean iCloud Drive / el Finder de macOS cuando la carpeta del proyecto está
+# sincronizada (p. ej. "config 2.js", "index 4.html", "Dockerfile 2"). Nunca son trabajo nuevo:
+# se ignoran para que un "git add ." no las agregue por error. Ningún archivo del proyecto usa este patrón.
+* [0-9]
+* [0-9].*
+* [0-9][0-9]
+* [0-9][0-9].*
