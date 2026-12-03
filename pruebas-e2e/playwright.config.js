@@ -27,7 +27,8 @@ module.exports = defineConfig({
     ["json", { outputFile: "../reportes/playwright-resultados.json" }],
   ],
   use: {
-    baseURL: process.env.BASE_URL || "http://localhost:3334",
+    baseURL: process.env.BASE_URL || "https://localhost:3334",
+    ignoreHTTPSErrors: true, // certificado emitido por la CA local del entorno de pruebas
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },

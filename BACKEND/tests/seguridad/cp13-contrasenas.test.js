@@ -50,3 +50,29 @@ describe("CP-13 · Política de contraseñas y hashing", () => {
     expect(alertas.rows.length).toBeGreaterThan(0);
   });
 });
+
+describe("CP-13 · Limitación por IP de intentos fallidos (fuerza bruta distribuida en varias cuentas)", () => {
+  test("CP-13 V07 · Tras superar el umbral de intentos fallidos desde una misma IP, el login responde 429 aunque se prueben cuentas distintas", async () => {
+    // Se carga una instancia aislada de la API con un umbral bajo (3) para no afectar al resto de las pruebas
+    let appAislada;
+    let poolAislado;
+    const anterior = process.env.LOGIN_RATE_LIMIT_MAX;
+    process.env.LOGIN_RATE_LIMIT_MAX = "3";
+    jest.isolateModules(() => {
+      appAislada = require("../../src/app");
+      poolAislado = require("../../src/db").pool;
+    });
+    process.env.LOGIN_RATE_LIMIT_MAX = anterior;
+    try {
+      const estados = [];
+      for (let i = 0; i < 5; i++) {
+        const r = await request(appAislada).post("/autenticacion/login").send({ nombre_usuario: `inexistente_${i}_${sufijo()}`, password: "Incorrecta-123!" });
+        estados.push(r.status);
+      }
+      expect(estados.slice(0, 3)).toEqual([401, 401, 401]);
+      expect(estados.slice(3)).toEqual([429, 429]);
+    } finally {
+      await poolAislado.end();
+    }
+  });
+});

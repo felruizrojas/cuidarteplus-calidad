@@ -23,12 +23,16 @@ async function medirLCP(page, ruta) {
   return Math.round(lcp);
 }
 
+// v2.0: se informa la MEDIANA de 3 mediciones con caché fría (como recomienda Lighthouse para reducir
+// la variabilidad de una sola carga)
 for (const [ruta, rol] of [["/login", null], ["/home", "paciente"], ["/mis-resultados", "paciente"]]) {
   test(`CP-15 · LCP de ${ruta} en celular con 4G lenta es menor a 2 s (NFR-PERF-2) (INC-39)`, async ({ page }) => {
-    test.fail(true, "Defecto conocido INC-39: la carga en perfil móvil supera los 2 s");
+    test.setTimeout(120000);
     if (rol) await iniciarSesionComo(page, rol);
-    const lcp = await medirLCP(page, ruta);
-    test.info().annotations.push({ type: "LCP (ms)", description: String(lcp) });
-    expect(lcp).toBeLessThan(2000);
+    const mediciones = [];
+    for (let i = 0; i < 3; i++) mediciones.push(await medirLCP(page, ruta));
+    const mediana = [...mediciones].sort((a, b) => a - b)[1];
+    test.info().annotations.push({ type: "LCP (ms)", description: `${mediana} (mediciones: ${mediciones.join(", ")})` });
+    expect(mediana).toBeLessThan(2000);
   });
 }

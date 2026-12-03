@@ -6,8 +6,11 @@ const { iniciarSesionComo } = require("../apoyo");
 
 const VISTAS = [
   ["login", "/login", null],
+  ["registro", "/registro", null],
   ["home", "/home", "paciente"],
   ["mis-resultados", "/mis-resultados", "paciente"],
+  ["busqueda-pacientes", "/pacientes", "medico"],
+  ["ficha-paciente", "/pacientes/1", "medico"],
 ];
 
 async function abrir(page, ruta, rol) {
@@ -31,7 +34,7 @@ for (const [nombre, ruta, rol] of VISTAS) {
     await abrir(page, ruta, rol);
     expect((await axe(page, nombre)).filter((v) => v.impact === "critical")).toEqual([]);
   });
-  test.fail(`CP-08 · axe-core: ${nombre} sin errores de contraste 4,5:1 (INC-44)`, async ({ page }) => {
+  test(`CP-08 · axe-core: ${nombre} sin errores de contraste 4,5:1 — corregido v2.0 (INC-44)`, async ({ page }) => {
     await abrir(page, ruta, rol);
     expect((await axe(page, nombre)).filter((v) => v.id === "color-contrast")).toEqual([]);
   });
@@ -44,14 +47,14 @@ for (const [nombre, ruta, rol] of VISTAS) {
   });
 }
 
-test.fail("CP-08 · La fuente base es de al menos 16 px (INC-45)", async ({ page }) => {
+test("CP-08 · La fuente base es de al menos 16 px — corregido v2.0 (INC-45)", async ({ page }) => {
   await abrir(page, "/login", null);
   const fuente = await page.getByTestId("input-nombre-usuario").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   test.info().annotations.push({ type: "fuente base (px)", description: String(fuente) });
   expect(fuente).toBeGreaterThanOrEqual(16);
 });
 
-test.fail("CP-08 · Los controles miden al menos 44×44 px (INC-45)", async ({ page }) => {
+test("CP-08 · Los controles miden al menos 44×44 px — corregido v2.0 (INC-45)", async ({ page }) => {
   await abrir(page, "/home", "paciente");
   const pequenos = await page.locator("button:visible, a:visible, input:visible").evaluateAll((els) =>
     els.map((e) => ({ t: (e.innerText || e.getAttribute("aria-label") || e.name || e.tagName).trim().slice(0, 30), r: e.getBoundingClientRect() }))

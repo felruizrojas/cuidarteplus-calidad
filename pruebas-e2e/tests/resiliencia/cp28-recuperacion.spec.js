@@ -3,14 +3,16 @@
 const { test, expect, request } = require("@playwright/test");
 const { API, docker } = require("../apoyo");
 
-const CONTENEDORES = ["cuidarteplus-backend-et", "cuidarteplus-frontend-et", "cuidarteplus-postgres-et"];
+// Servicios permanentes (el generador de certificados es un contenedor de una sola ejecución)
+const CONTENEDORES = ["cuidarteplus-backend-et", "cuidarteplus-frontend-et", "cuidarteplus-postgres-et", "cuidarteplus-respaldo"];
 
 async function segundosHastaResponder(maximo = 30) {
-  const ctx = await request.newContext({ baseURL: API });
+  const ctx = await request.newContext({ ignoreHTTPSErrors: true });
   const inicio = Date.now();
   while ((Date.now() - inicio) / 1000 < maximo) {
     try {
-      if ((await ctx.get("/", { timeout: 1000 })).status() === 200) return (Date.now() - inicio) / 1000;
+      // /api/salud responde 200 solo si la API está arriba Y conectada a la base de datos
+      if ((await ctx.get(`${API}/salud`, { timeout: 1000 })).status() === 200) return (Date.now() - inicio) / 1000;
     } catch { /* aún no responde */ }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -24,7 +26,7 @@ test.describe.serial("CP-28 · Recuperación tras reinicio del backend", () => {
     expect(politicas.every((p) => /=(unless-stopped|always|on-failure)$/.test(p))).toBe(true);
   });
 
-  test.fail("CP-28 V02 · Todos los servicios tienen un healthcheck definido (INC-41)", () => {
+  test("CP-28 V02 · Todos los servicios tienen un healthcheck definido — corregido v2.0 (INC-41)", () => {
     const sinHealthcheck = CONTENEDORES.filter((c) => docker(`inspect -f "{{if .Config.Healthcheck}}si{{else}}no{{end}}" ${c}`) !== "si");
     test.info().annotations.push({ type: "sin healthcheck", description: sinHealthcheck.join(", ") || "ninguno" });
     expect(sinHealthcheck).toEqual([]);

@@ -9,3 +9,6 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toStri
 process.env.DOCUMENTOS_CLAVE = process.env.DOCUMENTOS_CLAVE || crypto.randomBytes(32).toString("hex");
 // Las pruebas inician sesión muchas veces desde la misma IP: se amplía solo el límite general
 process.env.RATE_LIMIT_MAX = process.env.RATE_LIMIT_MAX || "100000";
+// Todas las pruebas salen de la misma IP: se amplía el límite de intentos fallidos por IP (el bloqueo
+// por cuenta sigue activo). El limitador por IP se prueba aparte con un umbral bajo (CP-13 V07).
+process.env.LOGIN_RATE_LIMIT_MAX = process.env.LOGIN_RATE_LIMIT_MAX || "100000";

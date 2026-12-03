@@ -5,9 +5,9 @@ const { nuevaApi, token, auth, sufijo, crearPaciente, crearExamen, psql, CLAVE_Q
 let api, tAdmin, tMedico, tPaciente;
 test.beforeAll(async () => {
   api = await nuevaApi();
-  tAdmin = await token(api, "admin", "admin");
-  tMedico = await token(api, "medico", "medico");
-  tPaciente = await token(api, "paciente", "paciente");
+  tAdmin = await token(api, "admin");
+  tMedico = await token(api, "medico");
+  tPaciente = await token(api, "paciente");
 });
 
 test.describe.serial("CP-17 · Editar y visualizar paciente (RF-2.3, RF-2.4)", () => {
@@ -56,14 +56,14 @@ test.describe.serial("CP-18 · Administración de usuarios y roles (RF-2.5, RF-2
     expect(cambio.status()).toBe(200);
     expect((await cambio.json()).rol_nombre).toBe("medico");
   });
-  test.fail("CP-18 V04 · La eliminación responde HTTP 200 (INC-13)", async () => {
+  test("CP-18 V04 · La eliminación responde HTTP 200 — corregido v2.0 (INC-13)", async () => {
     const r = await api.delete(`/usuarios/${usuario.id}`, { headers: auth(tAdmin) });
     expect(r.status()).toBe(200);
   });
-  test.fail("CP-18 V05 · La eliminación es lógica: el registro se conserva inactivo (INC-13)", async () => {
-    expect(psql(`SELECT COUNT(*) FROM usuarios WHERE id = ${usuario.id}`)).toBe("1");
+  test("CP-18 V05 · La eliminación es lógica: el registro se conserva inactivo — corregido v2.0 (INC-13)", async () => {
+    expect(psql(`SELECT COUNT(*) FROM usuarios WHERE id = ${usuario.id} AND eliminado_en IS NOT NULL`)).toBe("1");
   });
-  test.fail("CP-18 V06 · La eliminación queda registrada en la auditoría (INC-06)", async () => {
+  test("CP-18 V06 · La eliminación queda registrada en la auditoría — corregido v2.0 (INC-06)", async () => {
     const logs = await (await api.get("/auditoria", { headers: auth(tAdmin) })).json();
     expect(logs.some((l) => l.accion.startsWith("USUARIOS_ELIMINAR") && l.accion.includes(String(usuario.id)))).toBe(true);
   });
