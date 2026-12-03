@@ -76,3 +76,30 @@ describe("CP-13 · Limitación por IP de intentos fallidos (fuerza bruta distrib
     }
   });
 });
+
+describe("CP-13 · El bloqueo es por usuario + IP (evita que un atacante deje sin acceso a un usuario legítimo, CWE-645)", () => {
+  test("CP-13 V08 · Tras bloquear la cuenta desde una IP, el titular sigue entrando desde otra IP y el bloqueo de la primera se mantiene", async () => {
+    // Instancia aislada detrás de un proxy de confianza (como en producción, detrás de Nginx)
+    let appProxy;
+    let poolProxy;
+    const anterior = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = "true";
+    jest.isolateModules(() => {
+      appProxy = require("../../src/app");
+      poolProxy = require("../../src/db").pool;
+    });
+    process.env.TRUST_PROXY = anterior;
+    try {
+      const cuenta = await registrarPacienteConCuenta();
+      const login = (ip, password) =>
+        request(appProxy).post("/autenticacion/login").set("X-Forwarded-For", ip).send({ nombre_usuario: cuenta.nombre_usuario, password });
+      for (let i = 0; i < 5; i++) await login("203.0.113.66", `atacante${i}`);
+      expect((await login("203.0.113.66", cuenta.password)).status).toBe(423); // la IP del atacante queda bloqueada
+      expect((await login("198.51.100.20", cuenta.password)).status).toBe(200); // el titular entra desde su conexión
+      const alerta = await pool.query("SELECT 1 FROM auditoria WHERE accion LIKE $1", ["CUENTA_BLOQUEADA:%203.0.113.66%"]);
+      expect(alerta.rows.length).toBeGreaterThan(0);
+    } finally {
+      await poolProxy.end();
+    }
+  });
+});

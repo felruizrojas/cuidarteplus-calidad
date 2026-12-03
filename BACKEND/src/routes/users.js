@@ -18,7 +18,7 @@ router.use(autenticar);
 
 const SELECT_USUARIO = `
   SELECT u.id, u.nombre_usuario, u.correo, u.created_at,
-         (u.bloqueado_hasta IS NOT NULL AND u.bloqueado_hasta > NOW()) AS bloqueado,
+         EXISTS (SELECT 1 FROM intentos_login il WHERE il.usuario_id = u.id AND il.bloqueado_hasta > NOW()) AS bloqueado,
          r.id AS rol_id, r.nombre AS rol_nombre, r.nombre AS rol
     FROM usuarios u
     LEFT JOIN LATERAL (

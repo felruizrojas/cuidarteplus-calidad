@@ -1746,7 +1746,7 @@
         "properties": {
           "nombre_usuario": {
             "type": "string",
-            "example": "medico"
+            "example": "usuario.ejemplo"
           },
           "password": {
             "type": "string",

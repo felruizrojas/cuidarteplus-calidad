@@ -14,6 +14,9 @@ const { registrarAuditoria, registrarAlerta } = require("../auditoria");
 
 const router = express.Router();
 
+// IP de origen (con TRUST_PROXY, la IP real del cliente detrás de Nginx)
+const ipOrigen = (req) => req.ip || req.socket?.remoteAddress || "desconocida";
+
 // Limitación por IP de los intentos FALLIDOS de inicio de sesión (fuerza bruta distribuida en cuentas, CWE-307)
 const limiteLogin = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -37,8 +40,11 @@ router.post(
   ruta(async (req, res) => {
     const { nombre_usuario, password } = req.body;
     const { rows } = await pool.query(
-      "SELECT id, nombre_usuario, contrasena, intentos_fallidos, bloqueado_hasta FROM usuarios WHERE lower(nombre_usuario) = lower($1) AND eliminado_en IS NULL",
-      [nombre_usuario]
+      `SELECT u.id, u.nombre_usuario, u.contrasena, il.bloqueado_hasta
+         FROM usuarios u
+         LEFT JOIN intentos_login il ON il.usuario_id = u.id AND il.ip = $2
+        WHERE lower(u.nombre_usuario) = lower($1) AND u.eliminado_en IS NULL`,
+      [nombre_usuario, ipOrigen(req)]
     );
     const usuario = rows[0];
 
@@ -48,34 +54,44 @@ router.post(
       throw CREDENCIALES_INVALIDAS;
     }
 
-    // Cuenta bloqueada temporalmente por intentos fallidos (INC-31)
+    // Cuenta bloqueada temporalmente para ESTA conexión por intentos fallidos (INC-31; por usuario + IP)
     if (usuario.bloqueado_hasta && new Date(usuario.bloqueado_hasta) > new Date()) {
       await registrarAlerta({ usuarioId: usuario.id, accion: "LOGIN_RECHAZADO: cuenta bloqueada temporalmente", req });
       const minutos = Math.ceil((new Date(usuario.bloqueado_hasta) - new Date()) / 60000);
       throw new ErrorHttp(
         423,
         "Cuenta bloqueada temporalmente",
-        `Por su seguridad, la cuenta se bloqueó tras ${config.bloqueo.intentos} intentos fallidos. Inténtelo nuevamente en ${minutos} minuto(s) o contacte al administrador.`
+        `Por su seguridad, el acceso a esta cuenta desde su conexión se bloqueó tras ${config.bloqueo.intentos} intentos fallidos. Inténtelo nuevamente en ${minutos} minuto(s) o contacte al administrador.`
       );
     }
 
     if (!(await contrasenas.verificar(password, usuario.contrasena))) {
+      // Un bloqueo ya vencido reinicia el conteo
       const { rows: act } = await pool.query(
-        `UPDATE usuarios
-            SET intentos_fallidos = intentos_fallidos + 1,
-                bloqueado_hasta = CASE WHEN intentos_fallidos + 1 >= $2 THEN NOW() + make_interval(mins => $3) ELSE bloqueado_hasta END
-          WHERE id = $1 RETURNING intentos_fallidos, bloqueado_hasta`,
-        [usuario.id, config.bloqueo.intentos, config.bloqueo.minutos]
+        `INSERT INTO intentos_login AS il (usuario_id, ip, intentos) VALUES ($1, $2, 1)
+         ON CONFLICT (usuario_id, ip) DO UPDATE
+            SET intentos = CASE WHEN il.bloqueado_hasta IS NOT NULL AND il.bloqueado_hasta <= NOW() THEN 1 ELSE il.intentos + 1 END,
+                bloqueado_hasta = CASE WHEN il.bloqueado_hasta IS NOT NULL AND il.bloqueado_hasta <= NOW() THEN NULL ELSE il.bloqueado_hasta END,
+                actualizado_en = NOW()
+         RETURNING intentos`,
+        [usuario.id, ipOrigen(req)]
       );
-      const intentos = act[0].intentos_fallidos;
+      const intentos = act[0].intentos;
+      if (intentos >= config.bloqueo.intentos) {
+        await pool.query("UPDATE intentos_login SET bloqueado_hasta = NOW() + make_interval(mins => $3) WHERE usuario_id = $1 AND ip = $2", [
+          usuario.id,
+          ipOrigen(req),
+          config.bloqueo.minutos,
+        ]);
+      }
       await registrarAlerta({ usuarioId: usuario.id, accion: `LOGIN_FALLIDO: contraseña incorrecta (intento ${intentos})`, req });
       if (intentos >= config.bloqueo.intentos) {
-        await registrarAlerta({ usuarioId: usuario.id, accion: `CUENTA_BLOQUEADA: ${intentos} intentos fallidos consecutivos`, req });
+        await registrarAlerta({ usuarioId: usuario.id, accion: `CUENTA_BLOQUEADA: ${intentos} intentos fallidos consecutivos desde la IP ${ipOrigen(req)}`, req });
       }
       throw CREDENCIALES_INVALIDAS;
     }
 
-    await pool.query("UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id = $1", [usuario.id]);
+    await pool.query("DELETE FROM intentos_login WHERE usuario_id = $1 AND ip = $2", [usuario.id, ipOrigen(req)]);
     const tokens = await sesiones.crearSesion(usuario, req);
     await registrarAuditoria({ usuarioId: usuario.id, accion: "LOGIN: usuario inició sesión", req });
     res.json(tokens);
