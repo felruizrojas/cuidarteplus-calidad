@@ -47,6 +47,18 @@ export const options = {
   },
 };
 
+// Dígito verificador de un RUT chileno (módulo 11)
+function dv(numero) {
+  let suma = 0;
+  let factor = 2;
+  for (const d of String(numero).split("").reverse()) {
+    suma += Number(d) * factor;
+    factor = factor === 7 ? 2 : factor + 1;
+  }
+  const r = 11 - (suma % 11);
+  return r === 11 ? "0" : r === 10 ? "K" : String(r);
+}
+
 function login(usuario, clave) {
   const r = http.post(`${BASE_URL}/autenticacion/login`, JSON.stringify({ nombre_usuario: usuario, password: clave }), {
     headers: { "Content-Type": "application/json" },
@@ -58,8 +70,13 @@ export function setup() {
   const medico = login("medico", CLAVE_MEDICO);
   const admin = login("admin", CLAVE_ADMIN);
   const h = { headers: { Authorization: `Bearer ${medico}`, "Content-Type": "application/json" } };
-  const examen = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 1, diagnosis: "Base CP-06" }), h);
-  return { medico, admin, examenId: examen.json("id") };
+  // Paciente propio de la prueba de carga: no se contaminan los datos de demostración (paciente id 1)
+  const numero = 20000000 + Math.floor(Math.random() * 4000000);
+  const paciente = http.post(`${BASE_URL}/pacientes`, JSON.stringify({
+    rut: `${numero}-${dv(numero)}`, primer_nombre: "Carga", apellido_paterno: "K6", fecha_nacimiento: "1960-01-01", sexo: "O", email: `carga.k6.${numero}@correo.cl`,
+  }), h).json("id");
+  const examen = http.post(`${BASE_URL}/pacientes/${paciente}/examenes`, JSON.stringify({ tipo_examen_medico_id: 1, diagnosis: "Base CP-06" }), h);
+  return { medico, admin, paciente, examenId: examen.json("id") };
 }
 
 const cabeceras = (t) => ({ Authorization: `Bearer ${t}`, "Content-Type": "application/json" });
@@ -72,7 +89,7 @@ export function listar_pacientes(d) {
 }
 
 export function crear_examen(d) {
-  const r = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Carga CP-06" }), {
+  const r = http.post(`${BASE_URL}/pacientes/${d.paciente}/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Carga CP-06" }), {
     headers: cabeceras(d.medico), tags: medida("crear_examen").tags,
   });
   contar(r, "crear_examen");
@@ -96,7 +113,7 @@ export function actualizar_examen(d) {
 export function eliminar_examen(d) {
   // Se crea un examen auxiliar (no se mide) y se mide solo su eliminación lógica.
   // v2.0: el médico puede eliminar exámenes (RF-3.3, INC-14 corregido).
-  const aux = http.post(`${BASE_URL}/pacientes/1/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Para eliminar" }), {
+  const aux = http.post(`${BASE_URL}/pacientes/${d.paciente}/examenes`, JSON.stringify({ tipo_examen_medico_id: 3, diagnosis: "Para eliminar" }), {
     headers: cabeceras(d.medico), tags: { op: "auxiliar", medida: "no" },
   });
   const r = http.del(`${BASE_URL}/examenes/${aux.json("id")}`, null, { headers: cabeceras(d.medico), tags: medida("eliminar_examen").tags });

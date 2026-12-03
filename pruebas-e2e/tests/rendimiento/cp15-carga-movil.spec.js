@@ -5,6 +5,8 @@ const { test, expect, devices } = require("@playwright/test");
 const { iniciarSesionComo } = require("../apoyo");
 
 test.use({ ...devices["Pixel 7"] });
+// Las pruebas de un mismo archivo corren una tras otra en un solo worker: una medición a la vez
+// (el proyecto "rendimiento" corre después de todas las demás pruebas).
 
 async function medirLCP(page, ruta) {
   const cdp = await page.context().newCDPSession(page);

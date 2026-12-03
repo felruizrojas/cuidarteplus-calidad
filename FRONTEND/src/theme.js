@@ -3,7 +3,7 @@ import { createTheme } from "@mui/material";
 // v2.0 · Accesibilidad para adultos mayores (NFR-USAB-1, WCAG 2.1 AA):
 // - contraste ≥ 4,5:1 en textos y botones (INC-44)
 // - fuente base de 16 px (INC-45)
-// - controles táctiles de al menos 44 × 44 px (WCAG 2.5.5)
+// - controles táctiles de al menos 44 × 44 px (WCAG 2.5.5); se usan 48 px como margen
 const theme = createTheme({
   palette: {
     primary: { main: "#1B6E8F" },
@@ -25,13 +25,13 @@ const theme = createTheme({
   components: {
     MuiButton: {
       styleOverrides: {
-        root: { textTransform: "none", borderRadius: 4, boxShadow: "none", minHeight: 44, fontSize: "1rem" },
-        sizeSmall: { minHeight: 44 },
+        root: { textTransform: "none", borderRadius: 4, boxShadow: "none", minHeight: 48, fontSize: "1rem" },
+        sizeSmall: { minHeight: 48 },
       },
     },
     MuiIconButton: {
       styleOverrides: {
-        root: { minWidth: 44, minHeight: 44 },
+        root: { minWidth: 48, minHeight: 48 },
       },
     },
     MuiTab: {

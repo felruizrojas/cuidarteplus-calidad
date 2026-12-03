@@ -37,15 +37,23 @@ module.exports = defineConfig({
     {
       name: "computador",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1366, height: 900 } },
-      testIgnore: [/cp26-.*\.spec\.js/, /cp28-.*\.spec\.js/],
+      testIgnore: [/cp26-.*\.spec\.js/, /cp28-.*\.spec\.js/, /cp15-.*\.spec\.js/],
       dependencies: ["preparacion"],
     },
     ...navegadores,
+    // CP-15 mide tiempos de carga: se ejecuta sola, después de las demás pruebas y en serie, para que la
+    // medición no compita por la CPU con otras pruebas que corren en paralelo
+    {
+      name: "rendimiento",
+      testMatch: /cp15-.*\.spec\.js/,
+      fullyParallel: false,
+      dependencies: ["computador", ...navegadores.map((n) => n.name)],
+    },
     // CP-28 reinicia el backend: se ejecuta al final, cuando las demás pruebas terminaron
     {
       name: "resiliencia",
       testMatch: /cp28-.*\.spec\.js/,
-      dependencies: ["computador", ...navegadores.map((n) => n.name)],
+      dependencies: ["rendimiento"],
     },
   ],
 });
