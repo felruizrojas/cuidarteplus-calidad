@@ -92,3 +92,7 @@ Durante las pruebas automatizadas todas las peticiones salen de la misma IP, por
 **Pipeline CI/CD** (`.github/workflows/ci.yml`): en cada push y Pull Request ejecuta Gitleaks y Hadolint → Jest + SonarQube Cloud → ZAP, Playwright y k6 sobre el sistema en Docker con TLS → publica las imágenes en GHCR (solo en `main`) y reúne todos los reportes en el artefacto `reportes-html`. La rama `main` está protegida: exige Pull Request y que todos los checks aprueben.
 
 Los defectos que aún persisten se registran como pruebas de *falla esperada* con su identificador (INC-xx): el pipeline sigue en verde mientras el defecto exista y avisa cuando alguien lo corrige.
+
+## Flujo de cambios
+
+La rama `main` está protegida: todo cambio se integra mediante un Pull Request desde una rama propia y solo después de que el pipeline completo (Gitleaks, Hadolint, Jest + SonarQube, ZAP, Playwright, k6 y CodeQL) termine en verde. Al integrarse en `main`, el pipeline vuelve a ejecutarse y publica las imágenes Docker en GitHub Container Registry.
