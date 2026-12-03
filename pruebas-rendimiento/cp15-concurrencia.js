@@ -8,6 +8,7 @@ import { check } from "k6";
 const API = __ENV.BASE_URL || "https://localhost:3334/api";
 const WEB = __ENV.WEB_URL || "https://localhost:3334";
 const DURACION = __ENV.DURACION || "30s";
+const CLAVE_MEDICO = __ENV.CLAVE_MEDICO || "Medico.Cuidarte2026!"; // cuenta ficticia de demostración (README)
 const VUS = Number(__ENV.VUS || 200);
 const s = Number.parseInt(DURACION, 10);
 
@@ -26,7 +27,7 @@ export const options = {
 };
 
 export function setup() {
-  const r = http.post(`${API}/autenticacion/login`, JSON.stringify({ nombre_usuario: "medico", password: __ENV.CLAVE_MEDICO || "Medico.Cuidarte2026!" }), {
+  const r = http.post(`${API}/autenticacion/login`, JSON.stringify({ nombre_usuario: "medico", password: CLAVE_MEDICO }), {
     headers: { "Content-Type": "application/json" },
   });
   return { token: r.json("token") };

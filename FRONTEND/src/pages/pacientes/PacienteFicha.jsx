@@ -65,7 +65,8 @@ export default function PacienteFicha() {
       } finally {
         if (activo) setCargando(false);
       }
-    })();
+    })().catch(() => {});
+    // (los errores ya se manejan dentro de la función; el .catch evita una promesa sin manejar)
     return () => {
       activo = false;
     };

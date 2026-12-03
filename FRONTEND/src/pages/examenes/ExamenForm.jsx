@@ -84,7 +84,7 @@ export default function ExamenForm({ onSuccess, examenId, pacienteId, pacienteId
 
           // Subir documentos pendientes si hay
           if (pendingFiles.length > 0 && nuevoExamenId) {
-            await uploadPendingFiles(nuevoExamenId, values.paciente_id);
+            await uploadPendingFiles(nuevoExamenId);
           }
         }
         formik.resetForm();

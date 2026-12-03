@@ -102,8 +102,11 @@ jobs:
 
       - name: Generar los secretos propios de esta ejecución (JWT y clave de cifrado de documentos)
         run: |
-          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "DOCUMENTOS_CLAVE=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          for nombre in JWT_SECRET DOCUMENTOS_CLAVE; do
+            valor=$(openssl rand -hex 32)
+            echo "::add-mask::$valor"   # el valor no aparece en los logs del pipeline
+            echo "$nombre=$valor" >> "$GITHUB_ENV"
+          done
 
       - name: Encender la base de datos de pruebas (con TLS obligatorio)
         run: docker compose up -d --wait cuidarteplus-postgres-et
@@ -166,8 +169,11 @@ jobs:
 
       - name: Generar los secretos propios de esta ejecución (JWT y clave de cifrado de documentos)
         run: |
-          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "DOCUMENTOS_CLAVE=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          for nombre in JWT_SECRET DOCUMENTOS_CLAVE; do
+            valor=$(openssl rand -hex 32)
+            echo "::add-mask::$valor"   # el valor no aparece en los logs del pipeline
+            echo "$nombre=$valor" >> "$GITHUB_ENV"
+          done
 
       - name: Construir y encender Cuidarte+ completo con Docker
         run: docker compose up -d --build --wait || docker compose up -d --wait

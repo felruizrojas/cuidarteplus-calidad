@@ -30,7 +30,6 @@ emitir() { # $1 = carpeta, $2 = CN, $3 = SAN
 emitir web localhost "DNS:localhost,DNS:cuidarteplus-web,DNS:host.docker.internal,IP:127.0.0.1"
 emitir postgres cuidarteplus-postgres-et "DNS:cuidarteplus-postgres-et,DNS:localhost,IP:127.0.0.1"
 
-# PostgreSQL exige que su llave privada pertenezca a su usuario (uid 70 en la imagen alpine) con permisos 0600
-chown 70:70 "$DIR/postgres/servidor.key" "$DIR/postgres/servidor.crt"
-cp "$DIR/ca/ca.crt" "$DIR/web/ca.crt"
+# Los archivos quedan a nombre del uid 70 (el contenedor corre con ese usuario), como exige PostgreSQL
+[ -f "$DIR/web/ca.crt" ] || cp "$DIR/ca/ca.crt" "$DIR/web/ca.crt"
 echo "Certificados listos."

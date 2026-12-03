@@ -45,7 +45,7 @@ async function migrar({ silencioso = false } = {}) {
        )`
     );
     const aplicadas = new Map((await cliente.query("SELECT version, sha256 FROM schema_migraciones")).rows.map((r) => [r.version, r.sha256]));
-    const archivos = fs.readdirSync(DIRECTORIO).filter((a) => /^\d{3}_[\w-]+\.sql$/.test(a)).sort();
+    const archivos = fs.readdirSync(DIRECTORIO).filter((a) => /^\d{3}_[\w-]+\.sql$/.test(a)).sort((a, b) => a.localeCompare(b));
 
     for (const archivo of archivos) {
       const sql = fs.readFileSync(path.join(DIRECTORIO, archivo), "utf8");
@@ -72,7 +72,7 @@ async function migrar({ silencioso = false } = {}) {
   }
 }
 
-module.exports = { migrar };
+module.exports = { migrar, migrarDocumentosLegados };
 
 // Uso manual: node src/migrar.js
 if (require.main === module) {
