@@ -1,5 +1,5 @@
 # Etapa 1: Construcción
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -19,7 +19,7 @@ ENV VITE_API_URL=${VITE_API_URL}
 RUN npm run build
 
 # Etapa 2: Producción (Nginx con versión fija y soporte vigente, INC-52)
-FROM nginx:1.29-alpine
+FROM nginx:1.31-alpine
 
 ENV PUERTO_HTTPS_PUBLICO=443
 ENV NGINX_ENVSUBST_FILTER=PUERTO_HTTPS_PUBLICO
