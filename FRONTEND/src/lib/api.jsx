@@ -1,11 +1,15 @@
 import axios from "axios";
 import { toast } from "sonner";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:4445";
+// v2.0: la API se consume por el mismo origen HTTPS (Nginx publica el backend en /api)
+const API_URL = import.meta.env.VITE_API_URL || "/api";
 
 export const api = axios.create({
   baseURL: API_URL,
 });
+
+// Cliente sin interceptores para renovar la sesión (evita ciclos de reintento)
+const apiSesion = axios.create({ baseURL: API_URL });
 
 export function setAuthToken(token) {
   if (token) {
@@ -15,72 +19,79 @@ export function setAuthToken(token) {
   }
 }
 
-// Interceptor para agregar el token automáticamente a todas las peticiones (excepto login y registro)
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem("token");
-    const url = config.url || "";
+// Rutas públicas que nunca llevan token
+const esPublica = (url = "") => /\/autenticacion\/(login|registro|refresh)$/.test(url);
 
-    // Rutas públicas que no requieren token
-    const isLogin = url.includes("/autenticacion/login");
-    // El registro es POST a /empresas cuando no hay token (usuario nuevo)
-    const isRegister =
-      url.includes("/empresas") &&
-      config.method?.toLowerCase() === "post" &&
-      !token;
-    // Rutas públicas de contratos compartidos
-    const isPublicContract = url.includes("/public/contratos");
-
-    // Si no es login, registro ni ruta pública, agregar el token si existe
-    if (!isLogin && !isRegister && !isPublicContract && token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("token");
+  if (token && !esPublica(config.url)) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
-);
+  return config;
+});
 
-// Interceptor para manejar errores y mostrar toasts
+// Renovación del token de acceso (15 min) con el refresh token (RF-1.2).
+// Si varias peticiones fallan a la vez con 401, se renueva una sola vez y todas se reintentan.
+let renovacionEnCurso = null;
+
+async function renovarSesion() {
+  const refresh = localStorage.getItem("refresh_token");
+  if (!refresh) throw new Error("sin refresh token");
+  const { data } = await apiSesion.post("/autenticacion/refresh", { refresh_token: refresh });
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("refresh_token", data.refresh_token);
+  setAuthToken(data.token);
+  window.dispatchEvent(new CustomEvent("sesion-renovada", { detail: data.token }));
+  return data.token;
+}
+
+function cerrarSesionLocal(mensaje) {
+  localStorage.removeItem("token");
+  localStorage.removeItem("refresh_token");
+  localStorage.removeItem("user");
+  setAuthToken(null);
+  window.dispatchEvent(new Event("sesion-expirada"));
+  if (mensaje) toast.info(mensaje, { id: "sesion-expirada" });
+}
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    // Si hay respuesta del servidor
-    if (error.response) {
-      const { data } = error.response;
+  async (error) => {
+    const original = error.config || {};
+    const status = error.response?.status;
 
-      // Si el error tiene el formato esperado { error, glosa }
-      if (data && data.error && data.glosa) {
-        // Mostrar toast con título y descripción
-        toast.error(data.error, {
-          description: data.glosa,
-          duration: 5000,
-        });
-      } else if (data && data.error) {
-        // Si solo hay error sin glosa
-        toast.error(data.error);
-      } else if (data && data.message) {
-        // Si hay un mensaje genérico
-        toast.error(data.message);
-      } else {
-        // Mensaje de error genérico
-        toast.error(
-          `Error: ${error.response.status} - ${
-            error.response.statusText || "Error en la petición"
-          }`
-        );
+    if (status === 401 && !original._reintento && !esPublica(original.url) && localStorage.getItem("refresh_token")) {
+      original._reintento = true;
+      try {
+        renovacionEnCurso = renovacionEnCurso || renovarSesion();
+        const token = await renovacionEnCurso;
+        original.headers = { ...original.headers, Authorization: `Bearer ${token}` };
+        return api(original);
+      } catch {
+        cerrarSesionLocal("Su sesión expiró. Por seguridad, inicie sesión nuevamente.");
+        return Promise.reject(error);
+      } finally {
+        renovacionEnCurso = null;
       }
-    } else if (error.request) {
-      // Error de red (sin respuesta del servidor)
-      toast.error("Error de conexión. Verifica tu conexión a internet.");
-    } else {
-      // Otro tipo de error
-      toast.error(error.message || "Ocurrió un error inesperado");
     }
 
-    // Rechazar la promesa para que el código que llama pueda manejarla si lo necesita
+    // Errores que la pantalla de inicio de sesión muestra junto al formulario (no como notificación)
+    if (original.silencioso) return Promise.reject(error);
+
+    if (error.response) {
+      const { data } = error.response;
+      if (data && data.error && data.glosa) {
+        toast.error(data.error, { description: data.glosa, duration: 6000 });
+      } else if (data && data.error) {
+        toast.error(data.error);
+      } else {
+        toast.error(`No fue posible completar la acción (código ${status}). Inténtelo nuevamente.`);
+      }
+    } else if (error.request) {
+      toast.error("No hay conexión con el servidor. Revise su conexión a internet e inténtelo nuevamente.");
+    } else {
+      toast.error("Ocurrió un error inesperado. Inténtelo nuevamente.");
+    }
     return Promise.reject(error);
   }
 );

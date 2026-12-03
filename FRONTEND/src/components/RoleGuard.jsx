@@ -8,16 +8,25 @@ export function RequireAuth({ children }) {
   return children
 }
 
+// Estos guardias solo ocultan pantallas: la autorización real la aplica el backend en cada petición.
+function NoAutorizado({ mensaje }) {
+  return (
+    <div role="alert" style={{ padding: 24, fontSize: '1.1rem' }}>
+      <strong>No tiene acceso a esta sección.</strong> {mensaje}
+    </div>
+  )
+}
+
 export function RequireAdmin({ children }) {
   const { role } = useAuth()
-  if (role !== 'admin') return <div>No autorizado (solo administrador).</div>
+  if (role !== 'admin') return <NoAutorizado mensaje="Solo el administrador puede verla." />
   return children
 }
 
 export function RequireMedico({ children }) {
   const { role } = useAuth()
   if (role !== 'medico' && role !== 'admin') {
-    return <div>No autorizado (solo médico o administrador).</div>
+    return <NoAutorizado mensaje="Solo el personal médico y el administrador pueden verla." />
   }
   return children
 }
@@ -25,7 +34,6 @@ export function RequireMedico({ children }) {
 export function RequireAdminOrOwnUser({ children }) {
   const { role, user } = useAuth()
   const { id } = useParams()
-  const location = useLocation()
   
   // Si es administrador, permitir acceso
   if (role === 'admin') return children
@@ -36,5 +44,5 @@ export function RequireAdminOrOwnUser({ children }) {
   }
   
   // No autorizado
-  return <div>No autorizado. Solo puedes editar tu propio usuario.</div>
+  return <NoAutorizado mensaje="Solo puede editar su propia cuenta." />
 }

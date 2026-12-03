@@ -3,6 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import bgRegistro from "../../assets/bg-registro.jpg";
 import { toast } from "sonner";
+import { Alert } from "@mui/material";
 import Logo from "../../assets/logo.svg";
 import LogoDuoc from "../../assets/logo-duoc.svg";
 import HelpIcon from "@mui/icons-material/Help";
@@ -29,14 +30,23 @@ export default function Login() {
   const { login, loading } = useAuth();
   const navigate = useNavigate();
   const [openDialog, setOpenDialog] = useState(false);
+  const [errorLogin, setErrorLogin] = useState(null);
 
+  // v2.0 (INC-42, INC-46): el error se muestra junto al formulario, en texto legible, una sola vez
+  // y con una indicación de cómo resolverlo (no como notificación flotante lejos del formulario).
   const onSubmit = async (values) => {
+    setErrorLogin(null);
     try {
       await login(values);
       toast.success("Sesión iniciada");
       navigate("/home", { replace: true });
-    } catch {
-      toast.error("Credenciales inválidas");
+    } catch (err) {
+      const data = err?.response?.data;
+      if (err?.response) {
+        setErrorLogin({ titulo: data?.error || "No fue posible iniciar sesión", detalle: data?.glosa || "Revise sus datos e inténtelo nuevamente." });
+      } else {
+        setErrorLogin({ titulo: "Sin conexión", detalle: "No hay conexión con el servidor. Revise su conexión a internet e inténtelo nuevamente." });
+      }
     }
   };
 
@@ -55,7 +65,7 @@ export default function Login() {
         style={{ backgroundImage: `url(${bgRegistro})` }}
       ></div>
 
-      <div className="w-6/12 min-h-screen relative z-10 bg-white flex items-center justify-center shadow-lg">
+      <main className="w-full md:w-6/12 min-h-screen relative z-10 bg-white flex items-center justify-center shadow-lg">
         <div className="p-8 w-full max-w-md">
           <Box
             sx={{
@@ -67,9 +77,9 @@ export default function Login() {
           >
             <img src={Logo} alt="Logo" width={200} />
           </Box>
-          <h2 className="font-bold text-4xl text-center mb-6 text-primary">
+          <h1 className="font-bold text-4xl text-center mb-6 text-primary">
             Iniciar Sesión
-          </h2>
+          </h1>
           <Formik
             initialValues={{ nombre_usuario: "", password: "" }}
             validationSchema={loginSchema}
@@ -80,7 +90,7 @@ export default function Login() {
                 <div>
                   <label
                     htmlFor="nombre_usuario"
-                    className="block text-sm font-medium text-gray-700 mb-2"
+                    className="block text-base font-medium text-gray-800 mb-2"
                   >
                     Nombre de usuario
                   </label>
@@ -89,18 +99,18 @@ export default function Login() {
                     name="nombre_usuario"
                     type="text"
                     data-testid="input-nombre-usuario"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
+                    className="w-full px-3 py-3 text-base border border-gray-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
                   />
                   <ErrorMessage
                     name="nombre_usuario"
                     component="div"
-                    className="text-red-500 text-sm mt-1"
+                    className="text-red-700 text-base mt-1" role="alert"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="password"
-                    className="block text-sm font-medium text-gray-700 mb-2"
+                    className="block text-base font-medium text-gray-800 mb-2"
                   >
                     Contraseña
                   </label>
@@ -109,12 +119,12 @@ export default function Login() {
                     name="password"
                     type="password"
                     data-testid="input-password"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
+                    className="w-full px-3 py-3 text-base border border-gray-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
                   />
                   <ErrorMessage
                     name="password"
                     component="div"
-                    className="text-red-500 text-sm mt-1"
+                    className="text-red-700 text-base mt-1" role="alert"
                   />
                 </div>
                 <button
@@ -125,7 +135,21 @@ export default function Login() {
                 >
                   {loading ? "Ingresando..." : "Entrar"}
                 </button>
-                <p className="text-center mt-4 text-gray-600 text-sm">
+                {errorLogin && (
+                  <Alert severity="error" role="alert" data-testid="alerta-login" sx={{ fontSize: "1rem", mt: "12px !important" }}>
+                    <strong>{errorLogin.titulo}.</strong> {errorLogin.detalle}
+                  </Alert>
+                )}
+                <p className="text-center mt-2 text-base">
+                  <Link
+                    to="/recuperar-contrasena"
+                    data-testid="link-recuperar"
+                    className="text-primary font-semibold underline hover:text-secondary"
+                  >
+                    ¿Olvidó su contraseña?
+                  </Link>
+                </p>
+                <p className="text-center mt-4 text-gray-700 text-base">
                   ¿No tienes cuenta?{" "}
                   <Link
                     to="/registro"
@@ -139,10 +163,11 @@ export default function Login() {
             )}
           </Formik>
         </div>
-      </div>
+      </main>
 
       {/* Botón fijo en la parte inferior izquierda */}
       <button
+        type="button"
         onClick={handleOpenDialog}
         className="fixed bottom-6 left-6 z-20 px-4 py-2 bg-primary text-white rounded-lg shadow-lg hover:bg-secondary hover:shadow-xl transition-all duration-300 font-medium"
       >
@@ -174,34 +199,34 @@ export default function Login() {
               gutterBottom
               fontWeight="bold"
             >
-              Usuarios predeterminados
+              Perfiles de usuario
             </Typography>
+            {/* v2.0: las credenciales de demostración ya no se publican en la pantalla de inicio de sesión */}
             <TableContainer component={Paper} sx={{ mt: 2, mb: 3 }}>
               <Table>
                 <TableHead>
                   <TableRow sx={{ backgroundColor: "#f5f5f5" }}>
-                    <TableCell sx={{ fontWeight: "bold" }}>Usuario</TableCell>
-                    <TableCell sx={{ fontWeight: "bold" }}>
-                      Contraseña
-                    </TableCell>
+                    <TableCell sx={{ fontWeight: "bold" }}>Perfil</TableCell>
+                    <TableCell sx={{ fontWeight: "bold" }}>Qué puede hacer</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   <TableRow>
-                    <TableCell>admin</TableCell>
-                    <TableCell>admin</TableCell>
+                    <TableCell>Paciente</TableCell>
+                    <TableCell>Ver y descargar sus exámenes y documentos</TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell>medico</TableCell>
-                    <TableCell>medico</TableCell>
+                    <TableCell>Médico</TableCell>
+                    <TableCell>Buscar y registrar pacientes y sus exámenes</TableCell>
                   </TableRow>
                   <TableRow>
-                    <TableCell>paciente</TableCell>
-                    <TableCell>paciente</TableCell>
+                    <TableCell>Administrador</TableCell>
+                    <TableCell>Gestionar usuarios y revisar la auditoría</TableCell>
                   </TableRow>
                 </TableBody>
               </Table>
             </TableContainer>
+            <Typography>Si no tiene cuenta, regístrese con su RUT. Las cuentas de médico y administrador las crea el administrador del sistema.</Typography>
           </Box>
 
           <div className="flex flex-row gap-4">

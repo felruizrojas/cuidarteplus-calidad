@@ -17,6 +17,7 @@ import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { useFormik } from "formik";
 import * as yup from "yup";
+import { contrasenaSegura } from "../../validations/auth";
 
 const createUserSchema = yup.object().shape({
   nombre_usuario: yup
@@ -29,10 +30,7 @@ const createUserSchema = yup.object().shape({
     .required("El correo es requerido")
     .email("El correo debe tener un formato válido")
     .max(255, "El correo no puede exceder 255 caracteres"),
-  contrasena_hash: yup
-    .string()
-    .required("La contraseña es requerida")
-    .min(6, "La contraseña debe tener al menos 6 caracteres"),
+  contrasena_hash: contrasenaSegura(), // política del ERS 2.4 (INC-02 / INC-30)
   rol_id: yup
     .number()
     .required("El rol es requerido")
@@ -65,7 +63,7 @@ export default function UsuariosTabCreate({ onSuccess, onLoad }) {
         formik.resetForm();
         onLoad();
         onSuccess();
-      } catch (error) {
+      } catch {
         // El error ya se maneja en el interceptor
       } finally {
         setLoading(false);
@@ -228,7 +226,7 @@ export default function UsuariosTabCreate({ onSuccess, onLoad }) {
               startIcon={<PersonAddIcon />}
               sx={{
                 minWidth: 150,
-                backgroundColor: "#3293BA",
+                backgroundColor: "#1B6E8F",
                 "&:hover": {
                   backgroundColor: "#155a5b",
                 },

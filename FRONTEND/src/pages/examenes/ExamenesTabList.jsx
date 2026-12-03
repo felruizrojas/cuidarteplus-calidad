@@ -23,7 +23,9 @@ import { useAuth } from "../../hooks/useAuth";
 import { api } from "../../lib/api";
 import { toast } from "sonner";
 
-export default function ExamenesTabList({ items, onLoad, onEdit }) {
+// v2.0: dentro de la ficha del paciente (prop pacienteId) se ocultan las columnas del paciente y el
+// detalle se abre en /pacientes/:pacienteId/examenes/:id. El médico también puede eliminar (RF-3.3).
+export default function ExamenesTabList({ items, onLoad, onEdit, pacienteId }) {
   const navigate = useNavigate();
   const { role } = useAuth();
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
@@ -42,8 +44,8 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
         setOpenDeleteDialog(false);
         setExamenToDelete(null);
         onLoad();
-      } catch (error) {
-        toast.error("Error al eliminar el examen: " + error.message);
+      } catch {
+        // El interceptor muestra el motivo
       }
     }
   };
@@ -60,7 +62,7 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
         header: "Tipo de Examen",
         size: 200,
       },
-      ...(role !== "paciente"
+      ...(role !== "paciente" && !pacienteId
         ? [
             {
               accessorKey: "paciente_rut",
@@ -155,7 +157,7 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
             {role === "paciente" ? (
               <IconButton
                 size="small"
-                onClick={() => navigate(`/examenes/${row.original.id}`)}
+                onClick={() => navigate(`/pacientes/${row.original.paciente_id}/examenes/${row.original.id}`)}
                 title="Ver detalles"
                 aria-label="Ver detalles del examen"
               >
@@ -165,11 +167,19 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
               <>
                 <IconButton
                   size="small"
+                  onClick={() => navigate(`/pacientes/${row.original.paciente_id}/examenes/${row.original.id}`)}
+                  title="Ver detalle y documentos"
+                  aria-label="Ver detalle y documentos del examen"
+                >
+                  <VisibilityIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  size="small"
                   onClick={() => {
                     if (onEdit) {
                       onEdit(row.original.id);
                     } else {
-                      navigate(`/examenes/${row.original.id}`);
+                      navigate(`/pacientes/${row.original.paciente_id}/examenes/${row.original.id}`);
                     }
                   }}
                   title="Editar"
@@ -177,7 +187,7 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
                 >
                   <EditIcon fontSize="small" />
                 </IconButton>
-                {role === "admin" && (
+                {(role === "admin" || role === "medico") && (
                   <IconButton
                     size="small"
                     color="error"
@@ -199,7 +209,7 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
         ),
       },
     ],
-    [role, navigate, handleDeleteClick, onEdit]
+    [role, navigate, handleDeleteClick, onEdit, pacienteId]
   );
 
   return (
@@ -299,8 +309,9 @@ export default function ExamenesTabList({ items, onLoad, onEdit }) {
         <DialogContent>
           <DialogContentText>
             ¿Estás seguro de que deseas eliminar el examen{" "}
-            <strong>{examenToDelete?.tipoExamen}</strong>? Esta acción no se
-            puede deshacer.
+            <strong>{examenToDelete?.tipoExamen}</strong>? El examen y sus
+            documentos dejarán de mostrarse; el registro clínico se conserva
+            para la auditoría.
           </DialogContentText>
         </DialogContent>
         <DialogActions>

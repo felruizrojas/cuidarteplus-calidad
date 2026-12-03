@@ -25,11 +25,19 @@ import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { useAuth } from "../../hooks/useAuth";
 import { useDropzone } from "react-dropzone";
+import { FORMATOS_ACEPTADOS, TEXTO_FORMATOS, MAX_ARCHIVOS, MAX_MB, describirRechazos, subirDocumentos, descargarDocumento } from "../../lib/documentos";
 
 export default function ExamenDetalle() {
-  const { id } = useParams();
+  const { id, pacienteId } = useParams();
   const navigate = useNavigate();
   const { role } = useAuth();
+  const puedeGestionar = role === "medico" || role === "admin"; // RF-3.3: médico y administrador
+  // v2.0: el examen se consulta desde la ficha del paciente; "volver" regresa a esa ficha
+  const volver = () => {
+    if (role === "paciente") return navigate("/mis-resultados");
+    const pid = pacienteId || examen?.paciente_id;
+    navigate(pid ? `/pacientes/${pid}` : "/pacientes");
+  };
   const [examen, setExamen] = useState(null);
   const [documentos, setDocumentos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,52 +60,34 @@ export default function ExamenDetalle() {
       setExamen(examenRes.data);
       setDocumentos(docsRes.data || []);
     } catch {
-      toast.error("Error al cargar examen");
-      navigate("/examenes");
+      navigate(role === "paciente" ? "/mis-resultados" : pacienteId ? `/pacientes/${pacienteId}` : "/pacientes");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDownloadDocument = async (documentoId) => {
+  const handleDownloadDocument = async (documento) => {
     try {
-      const response = await api.get(`/documentos/${documentoId}`, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", `documento-${documentoId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      await descargarDocumento(documento);
     } catch {
       toast.error("Error al descargar documento");
     }
   };
 
-  const onDrop = async (acceptedFiles) => {
+  const onDrop = async (acceptedFiles, rechazos = []) => {
     if (!examen) return;
-
-    const formData = new FormData();
-    acceptedFiles.forEach((file) => {
-      formData.append("documentos", file);
-    });
-    formData.append("examen_medico_id", examen.id);
-    formData.append("paciente_id", examen.paciente_id);
-
+    if (rechazos.length > 0) {
+      toast.error("Algunos archivos no se pueden subir", { description: describirRechazos(rechazos).join(" · "), duration: 8000 });
+    }
+    if (acceptedFiles.length === 0) return;
     setUploading(true);
     try {
-      await api.post("/documentos", formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
-      toast.success("Documentos subidos exitosamente");
+      await subirDocumentos(examen.id, acceptedFiles);
+      toast.success(`${acceptedFiles.length} documento(s) subido(s) correctamente`);
       setOpenUpload(false);
       loadExamen();
     } catch {
-      toast.error("Error al subir documentos");
+      // El interceptor muestra el motivo (formato, tamaño, cantidad)
     } finally {
       setUploading(false);
     }
@@ -105,10 +95,11 @@ export default function ExamenDetalle() {
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
-    accept: {
-      "application/pdf": [".pdf"],
-    },
+    accept: FORMATOS_ACEPTADOS,
+    maxSize: MAX_MB * 1024 * 1024,
+    maxFiles: MAX_ARCHIVOS,
     multiple: true,
+    disabled: uploading,
   });
 
   if (loading) {
@@ -135,14 +126,15 @@ export default function ExamenDetalle() {
     try {
       await api.delete(`/examenes/${id}`);
       toast.success("Examen eliminado exitosamente");
-      navigate("/examenes");
+      setOpenDelete(false);
+      volver();
     } catch {
       // El error ya se maneja en el interceptor
     }
   };
 
   const handleEdit = () => {
-    navigate(`/examenes?edit=${id}`);
+    navigate(`/pacientes/${examen.paciente_id}?editarExamen=${id}`);
   };
 
   return (
@@ -156,7 +148,7 @@ export default function ExamenDetalle() {
         <Stack direction="row" spacing={2} alignItems="center">
           <Button
             startIcon={<ArrowBackIcon />}
-            onClick={() => navigate("/examenes")}
+            onClick={volver}
           >
             Volver
           </Button>
@@ -173,7 +165,7 @@ export default function ExamenDetalle() {
             >
               Editar
             </Button>
-            {role === "admin" && (
+            {puedeGestionar && (
               <Button
                 variant="outlined"
                 color="error"
@@ -284,12 +276,12 @@ export default function ExamenDetalle() {
                     <Button
                       variant="outlined"
                       startIcon={<DownloadIcon />}
-                      onClick={() => handleDownloadDocument(doc.id)}
+                      onClick={() => handleDownloadDocument(doc)}
                       sx={{ flex: 1, justifyContent: "flex-start" }}
                     >
                       {doc.nombre_archivo}
                     </Button>
-                    {role === "admin" && (
+                    {puedeGestionar && (
                       <IconButton
                         size="small"
                         color="error"
@@ -356,7 +348,7 @@ export default function ExamenDetalle() {
               },
             }}
           >
-            <input {...getInputProps()} />
+            <input {...getInputProps()} aria-label="Seleccionar documentos" data-testid="input-documentos-detalle" />
             <UploadIcon sx={{ fontSize: 48, color: "text.secondary", mb: 2 }} />
             <Typography variant="h6" sx={{ mb: 1 }}>
               {isDragActive
@@ -371,7 +363,7 @@ export default function ExamenDetalle() {
               color="text.secondary"
               sx={{ mt: 1, display: "block" }}
             >
-              Solo se permiten archivos PDF (máximo 10MB por archivo)
+              Formatos permitidos: {TEXTO_FORMATOS}. Puede seleccionar hasta {MAX_ARCHIVOS} archivos de {MAX_MB} MB.
             </Typography>
           </Box>
         </DialogContent>

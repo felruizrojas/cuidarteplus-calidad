@@ -1,15 +1,11 @@
 import * as yup from "yup";
+import { rutValido, MENSAJE_RUT } from "./comunes";
 
 export const pacienteSchema = yup.object().shape({
   rut: yup
     .string()
     .required("El RUT es requerido")
-    .test("rut-format", "El RUT debe tener formato válido (ej: 12.345.678-9 o 12345678-9)", function(value) {
-      if (!value) return true; // Si está vacío, el required ya lo maneja
-      // Validar formato con o sin puntos
-      const rutRegex = /^([0-9]{1,2}(\.[0-9]{3})*-[0-9kK]|[0-9]+-[0-9kK])$/;
-      return rutRegex.test(value);
-    }),
+    .test("rut", MENSAJE_RUT, (value) => !value || rutValido(value)),
   primer_nombre: yup
     .string()
     .required("El primer nombre es requerido")
@@ -38,6 +34,7 @@ export const pacienteSchema = yup.object().shape({
     .optional(),
   estado_civil: yup
     .string()
+    .transform((v, o) => (o === "" ? undefined : v)) // campo opcional sin completar (INC-17)
     .oneOf(["soltero", "casado", "divorciado", "viudo", "union_libre"], "Estado civil inválido")
     .optional(),
   email: yup
@@ -74,6 +71,7 @@ export const pacienteSchema = yup.object().shape({
     .optional(),
   grupo_sanguineo: yup
     .string()
+    .transform((v, o) => (o === "" ? undefined : v)) // campo opcional sin completar (INC-17)
     .oneOf(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"], "Grupo sanguíneo inválido")
     .optional(),
   alergias: yup

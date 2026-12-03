@@ -66,7 +66,7 @@ export default function Home() {
         setPacientes(pacientesRes.data || []);
       } else if (role === "paciente" && user?.pacienteId) {
         const { data } = await api
-          .get(`/examenes/paciente/${user.pacienteId}`)
+          .get(`/pacientes/${user.pacienteId}/examenes`)
           .catch(() => ({ data: [] }));
         setExamenesPaciente(data || []);
       }
@@ -120,18 +120,18 @@ export default function Home() {
     });
   }, [examenesPaciente, searchTerm]);
 
+  // v2.0 (NFR-PERF-2, INC-39): el saludo se muestra de inmediato y solo los datos esperan a la API,
+  // así el contenido principal aparece antes en conexiones móviles lentas.
   if (loading) {
     return (
-      <Stack
-        spacing={3}
-        alignItems="center"
-        justifyContent="center"
-        sx={{ minHeight: "400px" }}
-      >
-        <CircularProgress size={60} />
-        <Typography variant="h6" color="text.secondary" sx={{ mt: 2 }}>
-          Cargando información...
+      <Stack spacing={3}>
+        <Typography variant="h4" component="h1" color="primary">
+          Bienvenido, <b>{user?.nombre_usuario}</b>
         </Typography>
+        <Stack direction="row" spacing={2} alignItems="center" role="status">
+          <CircularProgress size={28} aria-label="Cargando" />
+          <Typography color="text.secondary">Cargando su información...</Typography>
+        </Stack>
       </Stack>
     );
   }
@@ -141,7 +141,7 @@ export default function Home() {
     return (
       <Stack spacing={3}>
         <Box>
-          <Typography variant="h4" color="primary">
+          <Typography variant="h4" component="h1" color="primary">
             Bienvenido, <b>{user?.nombre_usuario}</b>
           </Typography>
         </Box>
@@ -151,7 +151,7 @@ export default function Home() {
           <Grid item xs={12} sm={6} md={3} className="w-full">
             <Card
               sx={{
-                background: "linear-gradient(135deg, #3293BA 0%, #2A9D9E 100%)",
+                background: "linear-gradient(135deg, #1B6E8F 0%, #2A9D9E 100%)",
                 color: "white",
                 boxShadow: "0 10px 30px rgba(27, 117, 118, 0.3)",
                 transition: "transform 0.3s ease",
@@ -183,7 +183,7 @@ export default function Home() {
           <Grid item xs={12} sm={6} md={3}>
             <Card
               sx={{
-                background: "linear-gradient(135deg, #C5652C 0%, #6BCF9A 100%)",
+                background: "linear-gradient(135deg, #A8501F 0%, #6BCF9A 100%)",
                 color: "white",
                 boxShadow: "0 10px 30px rgba(75, 188, 127, 0.3)",
                 transition: "transform 0.3s ease",
@@ -318,7 +318,7 @@ export default function Home() {
                               },
                             }}
                             onClick={() =>
-                              navigate(`/pacientes/${paciente.id}/editar`)
+                              navigate(`/pacientes/${paciente.id}`)
                             }
                           >
                             <Stack
@@ -373,7 +373,7 @@ export default function Home() {
                                 cursor: "pointer",
                               },
                             }}
-                            onClick={() => navigate(`/examenes/${examen.id}`)}
+                            onClick={() => navigate(`/pacientes/${examen.paciente_id}/examenes/${examen.id}`)}
                           >
                             <Stack
                               direction="row"
@@ -432,15 +432,15 @@ export default function Home() {
                       <Typography variant="h6">Nuevo Examen</Typography>
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
-                      Carga un nuevo examen médico para un paciente.
+                      Busque al paciente y registre el examen desde su ficha.
                     </Typography>
                     <Button
                       variant="contained"
                       startIcon={<AddIcon />}
-                      onClick={() => navigate("/examenes")}
+                      onClick={() => navigate("/pacientes")}
                       fullWidth
                     >
-                      Cargar Nuevo Examen
+                      Buscar paciente
                     </Button>
                   </Stack>
                 </CardContent>
@@ -481,7 +481,7 @@ export default function Home() {
     return (
       <Stack spacing={3}>
         <Box>
-          <Typography variant="h4" color="primary">
+          <Typography variant="h4" component="h1" color="primary">
             Bienvenido, <b>{user?.nombre_usuario}</b>
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -492,7 +492,7 @@ export default function Home() {
         {/* Métrica principal */}
         <Card
           sx={{
-            background: "linear-gradient(135deg, #3293BA 0%, #2A9D9E 100%)",
+            background: "linear-gradient(135deg, #1B6E8F 0%, #2A9D9E 100%)",
             color: "white",
             boxShadow: "0 10px 30px rgba(27, 117, 118, 0.3)",
           }}
@@ -622,7 +622,7 @@ export default function Home() {
                             cursor: "pointer",
                           },
                         }}
-                        onClick={() => navigate(`/examenes/${examen.id}`)}
+                        onClick={() => navigate(`/pacientes/${examen.paciente_id}/examenes/${examen.id}`)}
                       >
                         <TableCell>{examen.tipo_examen_nombre}</TableCell>
                         <TableCell>
@@ -636,7 +636,7 @@ export default function Home() {
                             startIcon={<VisibilityIcon />}
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/examenes/${examen.id}`);
+                              navigate(`/pacientes/${examen.paciente_id}/examenes/${examen.id}`);
                             }}
                           >
                             Ver

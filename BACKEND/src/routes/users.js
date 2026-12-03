@@ -126,7 +126,7 @@ router.put(
       throw new ErrorHttp(403, "Acceso denegado", "No tiene permisos para cambiar roles");
     }
 
-    const actual = await pool.query("SELECT id FROM usuarios WHERE id = $1 AND eliminado_en IS NULL", [id]);
+    const actual = await pool.query("SELECT id, nombre_usuario, correo FROM usuarios WHERE id = $1 AND eliminado_en IS NULL", [id]);
     if (actual.rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El usuario no existe");
 
     let nombreRolNuevo = null;
@@ -158,8 +158,11 @@ router.put(
         valores.push(valor);
         sets.push(`${columna} = $${valores.length}`);
       };
-      if (nombre_usuario !== undefined) asignar("nombre_usuario", nombre_usuario);
-      if (correo !== undefined) asignar("correo", correo);
+      // Solo se actualiza (y se audita) lo que realmente cambió
+      const cambiaNombre = nombre_usuario !== undefined && nombre_usuario !== actual.rows[0].nombre_usuario;
+      const cambiaCorreo = correo !== undefined && correo !== actual.rows[0].correo;
+      if (cambiaNombre) asignar("nombre_usuario", nombre_usuario);
+      if (cambiaCorreo) asignar("correo", correo);
       if (contrasena_hash !== undefined) asignar("contrasena", await contrasenas.hashear(contrasena_hash));
       if (sets.length > 0) {
         valores.push(id);
@@ -174,12 +177,12 @@ router.put(
         await cliente.query("UPDATE sesiones SET revocada_en = NOW() WHERE usuario_id = $1 AND revocada_en IS NULL AND id <> $2", [id, req.usuario.sesionId]);
       }
       const detalle = [
-        nombre_usuario !== undefined && "nombre de usuario",
-        correo !== undefined && "correo",
+        cambiaNombre && "nombre de usuario",
+        cambiaCorreo && "correo",
         contrasena_hash !== undefined && "contraseña",
         nombreRolNuevo && `rol a ${nombreRolNuevo}`,
       ].filter(Boolean);
-      await registrarAuditoria({ usuarioId: req.usuario.id, accion: `USUARIOS_ACTUALIZAR: actualizó usuario ID ${id} (${detalle.join(", ") || "sin cambios"})`, req }, cliente);
+      await registrarAuditoria({ usuarioId: req.usuario.id, accion: `USUARIOS_ACTUALIZAR: actualizó usuario ID ${id} (${actual.rows[0].nombre_usuario}): ${detalle.join(", ") || "sin cambios"}`, req }, cliente);
       await cliente.query("COMMIT");
     } catch (err) {
       await cliente.query("ROLLBACK");

@@ -115,6 +115,13 @@ services:
       - documentos:/documentos:ro
       - ./infra/respaldos/respaldar.sh:/usr/local/bin/respaldar:ro
       - ./infra/respaldos/restaurar.sh:/usr/local/bin/restaurar:ro
+    healthcheck:
+      # Sano cuando existe al menos un respaldo completo con su suma de verificación
+      test: ["CMD-SHELL", "ls /respaldos/*/SHA256SUMS >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     depends_on:
       cuidarteplus-postgres-et:
         condition: service_healthy

@@ -4,14 +4,15 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: "#3293BA",
-        secondary: "#C5652C",
+        // v2.0 (INC-44): tonos con contraste ≥ 4,5:1 sobre blanco (WCAG 2.1 AA, criterio 1.4.3)
+        primary: "#1B6E8F",
+        secondary: "#A8501F",
       },
       fontFamily: {
         sans: ["Poppins", "Arial", "sans-serif"],
       },
       fontSize: {
-        base: "13px" /* Reducido de 14px (default) a 12px (2pt menos) */,
+        base: "16px" /* v2.0 (INC-45): fuente base legible para adultos mayores */,
       },
     },
   },

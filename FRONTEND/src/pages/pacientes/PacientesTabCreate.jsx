@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Button,
   CardContent,
@@ -18,7 +18,9 @@ import PersonIcon from "@mui/icons-material/Person";
 import { api } from "../../lib/api";
 import { toast } from "sonner";
 import { useFormik } from "formik";
+import * as yup from "yup";
 import { pacienteSchema } from "../../validations/pacientes";
+import { rutValido, MENSAJE_RUT } from "../../validations/comunes";
 import { formatRut, RutFormat } from "@fdograph/rut-utilities";
 import { normalizeRut } from "../../lib/utils";
 import { useNavigate } from "react-router-dom";
@@ -31,6 +33,12 @@ export default function PacientesTabCreate({
 }) {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const rutOriginal = propInitialValues?.rut || "";
+  // Al editar, el RUT ya registrado se acepta tal cual (hay fichas históricas con dígito verificador
+  // inválido); solo se valida si el usuario lo cambia.
+  const esquema = pacienteId
+    ? pacienteSchema.shape({ rut: yup.string().required("El RUT es requerido").test("rut", MENSAJE_RUT, (v) => v === rutOriginal || rutValido(v || "")) })
+    : pacienteSchema;
 
   const formik = useFormik({
     initialValues: propInitialValues || {
@@ -56,7 +64,7 @@ export default function PacientesTabCreate({
       discapacidades: "",
       observaciones_medicas_generales: "",
     },
-    validationSchema: pacienteSchema,
+    validationSchema: esquema,
     onSubmit: async (values) => {
       setLoading(true);
       try {
@@ -66,16 +74,25 @@ export default function PacientesTabCreate({
           rut: normalizeRut(values.rut),
         };
         if (pacienteId) {
-          await api.put(`/pacientes/${pacienteId}`, normalizedValues);
+          // Solo se envían los campos modificados (el backend audita exactamente qué cambió)
+          const cambios = Object.fromEntries(
+            Object.entries(values).filter(([campo, valor]) => valor !== (propInitialValues?.[campo] ?? ""))
+          );
+          if (cambios.rut !== undefined) cambios.rut = normalizeRut(cambios.rut);
+          if (Object.keys(cambios).length === 0) {
+            toast.info("No hay cambios para guardar");
+            onSuccess();
+            return;
+          }
+          await api.put(`/pacientes/${pacienteId}`, cambios);
           toast.success("Paciente actualizado exitosamente");
+          onSuccess();
         } else {
-          await api.post("/pacientes", normalizedValues);
+          const { data } = await api.post("/pacientes", normalizedValues);
           toast.success("Paciente registrado exitosamente");
-        }
-        if (!pacienteId) {
           formik.resetForm();
+          onSuccess(data);
         }
-        onSuccess();
       } catch {
         // El error ya se maneja en el interceptor
       } finally {

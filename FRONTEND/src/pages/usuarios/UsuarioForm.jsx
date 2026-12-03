@@ -16,6 +16,7 @@ import {
   MenuItem,
   Checkbox,
   FormControlLabel,
+  Alert,
 } from "@mui/material";
 import { toast } from "sonner";
 import PageHeader from "../../components/PageHeader";
@@ -174,9 +175,11 @@ export default function UsuarioForm() {
     if (!id) return;
     (async () => {
       try {
-        // Cargar roles disponibles
-        const rolesResponse = await api.get("/roles");
-        setRoles(rolesResponse.data || []);
+        // Cargar roles disponibles (solo el administrador asigna roles; el catálogo es exclusivo de su rol)
+        if (esAdmin) {
+          const rolesResponse = await api.get("/roles");
+          setRoles(rolesResponse.data || []);
+        }
 
         // Cargar información del usuario
         const { data } = await api.get(`/usuarios/${id}`);
@@ -258,7 +261,7 @@ export default function UsuarioForm() {
       {/* Card informativa */}
       <Card
         sx={{
-          background: "#3293BA",
+          background: "#1B6E8F",
           color: "white",
           boxShadow: "0 10px 30px rgba(27, 117, 118, 0.3)",
         }}
@@ -410,7 +413,7 @@ export default function UsuarioForm() {
                 startIcon={<EditIcon />}
                 sx={{
                   minWidth: 180,
-                  backgroundColor: "#3293BA",
+                  backgroundColor: "#1B6E8F",
                   "&:hover": {
                     backgroundColor: "#155a5b",
                   },
@@ -439,7 +442,13 @@ export default function UsuarioForm() {
               </Typography>
             </Stack>
             <Divider sx={{ mb: 3 }} />
-            <form onSubmit={pacienteFormik.handleSubmit}>
+            {/* v2.0 (RB-1, INC-25): el paciente solo tiene lectura de su ficha clínica */}
+            <Alert severity="info" sx={{ mb: 3, fontSize: "1rem" }}>
+              Sus datos clínicos solo pueden ser modificados por su médico o por el administrador. Si encuentra un error,
+              infórmelo en su próxima atención o escriba a soporte@cuidarteplus.cl.
+            </Alert>
+            <form onSubmit={(e) => e.preventDefault()} aria-readonly="true">
+              <fieldset disabled style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <Stack spacing={4}>
                 {/* Información personal */}
                 <Stack spacing={2}>
@@ -751,23 +760,10 @@ export default function UsuarioForm() {
 
                 <Divider sx={{ my: 1 }} />
                 <Stack direction="row" spacing={2} justifyContent="flex-end">
-                  <Button
-                    variant="contained"
-                    onClick={pacienteFormik.handleSubmit}
-                    disabled={loading || pacienteFormik.isSubmitting}
-                    startIcon={<EditIcon />}
-                    sx={{
-                      minWidth: 180,
-                      backgroundColor: "#3293BA",
-                      "&:hover": {
-                        backgroundColor: "#155a5b",
-                      },
-                    }}
-                  >
-                    Actualizar Información del Paciente
-                  </Button>
+                  <Typography color="text.secondary">Ficha de solo lectura</Typography>
                 </Stack>
               </Stack>
+              </fieldset>
             </form>
           </CardContent>
         </Card>
@@ -845,7 +841,7 @@ export default function UsuarioForm() {
                 startIcon={<LockIcon />}
                 sx={{
                   minWidth: 180,
-                  backgroundColor: "#3293BA",
+                  backgroundColor: "#1B6E8F",
                   "&:hover": {
                     backgroundColor: "#155a5b",
                   },

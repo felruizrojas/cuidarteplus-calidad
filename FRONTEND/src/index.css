@@ -4,7 +4,7 @@
 
 :root {
   font-family: "Poppins", "Arial", "sans-serif";
-  font-size: 14px; /* Reducido de 14px (default) a 12px (2pt menos) */
+  font-size: 16px; /* v2.0 (INC-45): base legible para adultos mayores */
   line-height: 1.5;
   font-weight: 400;
 
@@ -14,6 +14,12 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-html{
+html {
   background-color: #f2f2f2;
+}
+
+/* Foco visible para quienes navegan con teclado (WCAG 2.4.7) */
+:focus-visible {
+  outline: 3px solid #1B6E8F;
+  outline-offset: 2px;
 }

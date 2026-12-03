@@ -23,7 +23,6 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import HomeIcon from "@mui/icons-material/Home";
 import PeopleIcon from "@mui/icons-material/People";
-import LocalHospitalIcon from "@mui/icons-material/LocalHospital";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import HistoryIcon from "@mui/icons-material/History";
 import EditIcon from "@mui/icons-material/Edit";
@@ -48,6 +47,7 @@ export default function Layout() {
   const menuItems = [
     {
       to: "/home",
+      label: "Inicio",
       icon: <HomeIcon />,
       roles: ["admin", "medico", "paciente"],
     },
@@ -56,12 +56,6 @@ export default function Layout() {
       label: "Pacientes",
       icon: <PeopleIcon />,
       roles: ["admin", "medico"],
-    },
-    {
-      to: "/examenes",
-      label: "Exámenes Médicos",
-      icon: <LocalHospitalIcon />,
-      roles: ["admin", "medico", "paciente"],
     },
     {
       to: "/mis-resultados",
@@ -153,17 +147,19 @@ export default function Layout() {
             <Box
               component={Link}
               to="/home"
+              aria-label="Cuidarte+, ir al inicio"
               sx={{
                 display: "flex",
                 alignItems: "center",
                 gap: 2,
+                minHeight: 48, // área táctil mínima de 44 px (WCAG 2.5.5)
                 textDecoration: "none",
                 "&:hover": { opacity: 0.8 },
               }}
             >
               <img
                 src={Logo}
-                alt="Logo del Sistema Médico"
+                alt="Cuidarte+"
                 height={40}
                 width={180}
               />
@@ -419,9 +415,11 @@ export default function Layout() {
               <Box
                 component={Link}
                 to="/home"
+                aria-label="Cuidarte+, ir al inicio"
                 sx={{
                   display: "inline-flex",
                   alignItems: "center",
+                  minHeight: 48, // área táctil mínima de 44 px (WCAG 2.5.5)
                   mb: 2,
                   textDecoration: "none",
                   "&:hover": { opacity: 0.8 },
@@ -429,7 +427,7 @@ export default function Layout() {
               >
                 <img
                   src={Logo}
-                  alt="Logo del Sistema Médico"
+                  alt="Cuidarte+"
                   height={32}
                   width={140}
                 />
@@ -489,19 +487,6 @@ export default function Layout() {
                         }}
                       >
                         Pacientes
-                      </Button>
-                      <Button
-                        component={Link}
-                        to="/examenes"
-                        size="small"
-                        sx={{
-                          justifyContent: "flex-start",
-                          color: "text.secondary",
-                          textTransform: "none",
-                          "&:hover": { color: "primary.main" },
-                        }}
-                      >
-                        Exámenes
                       </Button>
                     </>
                   )}

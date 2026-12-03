@@ -17,6 +17,7 @@ import AssignmentIcon from "@mui/icons-material/Assignment";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import DownloadIcon from "@mui/icons-material/Download";
 import { useAuth } from "../../hooks/useAuth";
+import { descargarDocumento } from "../../lib/documentos";
 import { toast } from "sonner";
 
 export default function MisResultados() {
@@ -27,13 +28,14 @@ export default function MisResultados() {
 
   useEffect(() => {
     loadExamenes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadExamenes = async () => {
     try {
       setLoading(true);
       if (user?.pacienteId) {
-        const { data } = await api.get(`/examenes/paciente/${user.pacienteId}`);
+        const { data } = await api.get(`/pacientes/${user.pacienteId}/examenes`);
         setExamenes(data || []);
         
         // Cargar documentos para cada examen
@@ -42,7 +44,7 @@ export default function MisResultados() {
           try {
             const docsRes = await api.get(`/documentos/examen/${examen.id}`);
             documentosData[examen.id] = docsRes.data || [];
-          } catch (error) {
+          } catch {
             documentosData[examen.id] = [];
           }
         }
@@ -56,20 +58,13 @@ export default function MisResultados() {
     }
   };
 
-  const handleDownloadDocument = async (documentoId) => {
+  // v2.0 (INC-43): el archivo se guarda con el mismo nombre que se muestra y se confirma la descarga
+  const handleDownloadDocument = async (documento) => {
     try {
-      const response = await api.get(`/documentos/${documentoId}`, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", `documento-${documentoId}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch (error) {
-      toast.error("Error al descargar documento");
+      await descargarDocumento(documento);
+      toast.success("Descarga completada", { description: `Se guardó «${documento.nombre_archivo}» en la carpeta de descargas.` });
+    } catch {
+      // El interceptor muestra el motivo
     }
   };
 
@@ -124,6 +119,12 @@ export default function MisResultados() {
                         Fecha: {new Date(examen.created_at).toLocaleDateString("es-CL")}
                       </Typography>
                     </Box>
+                    <Chip
+                      label={`${(documentos[examen.id] || []).length} documento(s)`}
+                      variant="outlined"
+                      size="small"
+                      sx={{ display: { xs: "none", sm: "inline-flex" } }}
+                    />
                     <Chip label="Completado" color="success" size="small" />
                   </Stack>
                 </AccordionSummary>
@@ -175,7 +176,8 @@ export default function MisResultados() {
                                 key={doc.id}
                                 variant="outlined"
                                 startIcon={<DownloadIcon />}
-                                onClick={() => handleDownloadDocument(doc.id)}
+                                onClick={() => handleDownloadDocument(doc)}
+                                aria-label={`Descargar ${doc.nombre_archivo}`}
                                 sx={{ justifyContent: "flex-start" }}
                               >
                                 {doc.nombre_archivo}
