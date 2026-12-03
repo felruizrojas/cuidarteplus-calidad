@@ -17,7 +17,7 @@
     "@fontsource/rubik": "^5.3.0",
     "@mui/icons-material": "^7.3.4",
     "@mui/material": "^7.3.4",
-    "@mui/x-charts": "^8.18.0",
+    "@mui/x-charts": "^9.18.1",
     "axios": "^1.13.1",
     "formik": "^2.4.9",
     "jwt-decode": "^4.0.0",
