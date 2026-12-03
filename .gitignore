@@ -19,3 +19,9 @@ k6-resultados/
 # Archivos del sistema operativo
 .DS_Store
 __pycache__/
+
+# Documentos clínicos subidos (storage interno cifrado): nunca se versionan
+BACKEND/uploads/*
+!BACKEND/uploads/documentos/
+BACKEND/uploads/documentos/*
+!BACKEND/uploads/documentos/.gitkeep

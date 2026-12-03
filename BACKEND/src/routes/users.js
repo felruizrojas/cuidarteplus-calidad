@@ -1,661 +1,227 @@
+// Gestión de usuarios del sistema (RF-2.6 a RF-2.8, RB-2, NFR-SEG-4).
+// v2.0: se eliminó la lógica heredada de "empresas" (otro caso) y el control de acceso se resuelve
+// con la matriz de permisos. Las contraseñas se guardan con bcrypt y la eliminación es lógica.
 const express = require("express");
 const { pool } = require("../db");
-const jwt = require("jsonwebtoken");
 const validate = require("../middleware/validate");
+const { validarIds } = require("../middleware/validarId");
+const { ruta, ErrorHttp } = require("../middleware/errores");
+const { autenticar, autorizar, esAdmin } = require("../middleware/auth");
 const { createUserSchema, updateUserSchema } = require("../validations/users");
+const contrasenas = require("../seguridad/contrasenas");
+const { revocarSesionesDeUsuario } = require("../seguridad/sesiones");
+const { registrarAuditoria, registrarAlerta } = require("../auditoria");
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || "inseguro";
+validarIds(router, "id");
+router.use(autenticar);
 
-// DEF-01 / DEF-02 (NFR-SEG-4, RB-2): verifica en el backend que el usuario
-// autenticado tenga el rol administrador antes de gestionar usuarios.
-async function esAdministrador(authUser) {
-  const result = await pool.query(
-    `SELECT r.nombre FROM usuario_roles ur
-     JOIN roles r ON r.id = ur.rol_id
-     WHERE ur.usuario_id = $1`,
-    [authUser.usuarioId]
+const SELECT_USUARIO = `
+  SELECT u.id, u.nombre_usuario, u.correo, u.created_at,
+         (u.bloqueado_hasta IS NOT NULL AND u.bloqueado_hasta > NOW()) AS bloqueado,
+         r.id AS rol_id, r.nombre AS rol_nombre, r.nombre AS rol
+    FROM usuarios u
+    LEFT JOIN LATERAL (
+      SELECT ro.id, ro.nombre FROM usuario_roles ur JOIN roles ro ON ro.id = ur.rol_id
+       WHERE ur.usuario_id = u.id ORDER BY ro.id LIMIT 1
+    ) r ON TRUE
+   WHERE u.eliminado_en IS NULL`;
+
+async function existeRol(rolId, cliente = pool) {
+  const { rows } = await cliente.query("SELECT nombre FROM roles WHERE id = $1", [rolId]);
+  if (rows.length === 0) throw new ErrorHttp(400, "Rol inválido", "El rol indicado no existe");
+  return rows[0].nombre;
+}
+
+async function cantidadAdmins(cliente = pool) {
+  const { rows } = await cliente.query(
+    `SELECT COUNT(DISTINCT u.id)::int AS n FROM usuarios u
+       JOIN usuario_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id
+      WHERE r.nombre = 'admin' AND u.eliminado_en IS NULL`
   );
-  return result.rows.some((r) => r.nombre === "admin" || r.nombre === "administrador");
+  return rows[0].n;
 }
 
-function getUserFromAuthHeader(req) {
-  const auth = req.headers.authorization || "";
-  if (!auth.startsWith("Bearer ")) return null;
-  try {
-    const token = auth.substring(7);
-    const decoded = jwt.verify(token, JWT_SECRET);
-    return decoded;
-  } catch (error) {
-    console.error(error);
-    return null;
-  }
+async function rolesDe(usuarioId, cliente = pool) {
+  const { rows } = await cliente.query("SELECT r.nombre FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.usuario_id = $1", [usuarioId]);
+  return rows.map((r) => r.nombre);
 }
 
-router.post("/", validate(createUserSchema), async (req, res) => {
-  const { nombre_usuario, contrasena_hash, correo, rol_id } = req.body;
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
+router.get(
+  "/",
+  autorizar("USUARIOS_LISTAR"),
+  ruta(async (req, res) => {
+    const { rows } = await pool.query(`${SELECT_USUARIO} ORDER BY u.id DESC`);
+    res.json(rows);
+  })
+);
 
-    // DEF-02: solo un administrador puede crear usuarios y asignar roles
-    if (!(await esAdministrador(authUser))) {
-      return res.status(403).json({
-        error: "Acción no permitida",
-        glosa: "Solo un administrador puede crear usuarios",
-      });
-    }
-
-    // Crear usuario
-    const result = await pool.query(
-      "INSERT INTO usuarios (nombre_usuario, contrasena, correo) VALUES ($1, $2, $3) RETURNING id, nombre_usuario, correo, created_at",
-      [nombre_usuario, contrasena_hash, correo]
+router.post(
+  "/",
+  autorizar("USUARIOS_CREAR"),
+  validate(createUserSchema),
+  ruta(async (req, res) => {
+    const { nombre_usuario, contrasena_hash, correo, rol_id } = req.body;
+    const nombreRol = await existeRol(rol_id);
+    const duplicado = await pool.query(
+      "SELECT 1 FROM usuarios WHERE (lower(nombre_usuario) = lower($1) OR lower(correo) = lower($2)) AND eliminado_en IS NULL",
+      [nombre_usuario, correo]
     );
-    const newUser = result.rows[0];
+    if (duplicado.rows.length > 0) throw new ErrorHttp(409, "Usuario o correo duplicado", "El nombre de usuario o el correo electrónico ya están en uso");
 
-    // Si el usuario autenticado tiene empresaId y se proporciona rol_id, crear relación empresa-usuario
-    if (authUser.empresaId && rol_id) {
-      await pool.query(
-        "INSERT INTO empresa_usuarios (empresa_id, usuario_id, rol_id) VALUES ($1, $2, $3)",
-        [authUser.empresaId, newUser.id, rol_id]
+    const hash = await contrasenas.hashear(contrasena_hash);
+    const cliente = await pool.connect();
+    try {
+      await cliente.query("BEGIN");
+      const { rows } = await cliente.query(
+        "INSERT INTO usuarios (nombre_usuario, contrasena, correo) VALUES ($1, $2, $3) RETURNING id, nombre_usuario, correo, created_at",
+        [nombre_usuario, hash, correo]
       );
-    } else if (rol_id) {
-      // Si no tiene empresaId (sistema médico) y se proporciona rol_id, crear relación usuario_roles
-      await pool.query(
-        "INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)",
-        [newUser.id, rol_id]
-      );
+      await cliente.query("INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)", [rows[0].id, rol_id]);
+      await registrarAuditoria({ usuarioId: req.usuario.id, accion: `USUARIOS_CREAR: creó usuario ID ${rows[0].id} (${nombre_usuario}) con rol ${nombreRol}`, req }, cliente);
+      await cliente.query("COMMIT");
+      res.status(201).json({ ...rows[0], rol_id, rol_nombre: nombreRol });
+    } catch (err) {
+      await cliente.query("ROLLBACK");
+      throw err;
+    } finally {
+      cliente.release();
+    }
+  })
+);
+
+// Ver un usuario: el administrador ve cualquiera; los demás, solo su propia cuenta
+router.get(
+  "/:id",
+  ruta(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!esAdmin(req.usuario) && req.usuario.id !== id) {
+      await registrarAlerta({ usuarioId: req.usuario.id, accion: `ACCESO_DENEGADO: ver usuario ID ${id}`, req });
+      throw new ErrorHttp(403, "Acceso denegado", "Solo puede ver los datos de su propia cuenta");
+    }
+    const { rows } = await pool.query(`${SELECT_USUARIO} AND u.id = $1`, [id]);
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El usuario no existe");
+    res.json({ ...rows[0], es_unico_administrador: rows[0].rol_nombre === "admin" && (await cantidadAdmins()) === 1 });
+  })
+);
+
+// Editar un usuario.
+// - Administrador: puede editar cualquier cuenta y asignar roles, salvo cambiar su propio rol o
+//   dejar el sistema sin administradores.
+// - Médico y paciente: solo su propia cuenta (correo, nombre de usuario y contraseña) y NUNCA su rol (INC-23).
+router.put(
+  "/:id",
+  validate(updateUserSchema),
+  ruta(async (req, res) => {
+    const id = Number(req.params.id);
+    const admin = esAdmin(req.usuario);
+    const { nombre_usuario, contrasena_hash, correo, rol_id } = req.body;
+
+    if (!admin && req.usuario.id !== id) {
+      await registrarAlerta({ usuarioId: req.usuario.id, accion: `ACCESO_DENEGADO: editar usuario ID ${id}`, req });
+      throw new ErrorHttp(403, "Acceso denegado", "Solo los administradores pueden editar otras cuentas");
+    }
+    if (rol_id !== undefined && !admin) {
+      await registrarAlerta({ usuarioId: req.usuario.id, accion: `ESCALAMIENTO_PRIVILEGIOS: intentó cambiar el rol del usuario ID ${id} a ${rol_id}`, req });
+      throw new ErrorHttp(403, "Acceso denegado", "No tiene permisos para cambiar roles");
     }
 
-    // Registrar en auditoría
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `USUARIOS_CREAR: creó usuario ${nombre_usuario}${rol_id ? ` con rol ${rol_id}` : ""}`,
-      ]
-    );
+    const actual = await pool.query("SELECT id FROM usuarios WHERE id = $1 AND eliminado_en IS NULL", [id]);
+    if (actual.rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El usuario no existe");
 
-    res.status(201).json(newUser);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al crear usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-router.get("/", async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Verificar que el usuario tenga rol admin
-    let isAdmin = false;
-
-    // Si tiene empresaId, verificar rol desde empresa_usuarios
-    if (authUser.empresaId) {
-      const empresaUsuarioResult = await pool.query(
-        `SELECT eu.rol_id, r.nombre AS rol_nombre
-         FROM empresa_usuarios eu
-         LEFT JOIN roles r ON r.id = eu.rol_id
-         WHERE eu.usuario_id = $1 AND eu.empresa_id = $2`,
-        [authUser.usuarioId, authUser.empresaId]
-      );
-      
-      if (empresaUsuarioResult.rows.length > 0) {
-        const rolNombre = empresaUsuarioResult.rows[0].rol_nombre;
-        const rolId = empresaUsuarioResult.rows[0].rol_id;
-        // Verificar si es admin (rol_id = 1 o nombre = "admin" o "administrador")
-        isAdmin = rolId === 1 || rolNombre === "admin" || rolNombre === "administrador";
-      }
-    } else {
-      // Si no tiene empresaId, verificar rol desde usuario_roles (sistema médico)
-      const userRolesResult = await pool.query(
-        `SELECT r.nombre 
-         FROM usuario_roles ur
-         JOIN roles r ON r.id = ur.rol_id
-         WHERE ur.usuario_id = $1`,
-        [authUser.usuarioId]
-      );
-      const userRoles = userRolesResult.rows.map((r) => r.nombre);
-      isAdmin = userRoles.includes("admin") || userRoles.includes("administrador");
-    }
-
-    if (!isAdmin) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "Solo los administradores pueden listar todos los usuarios",
-      });
-    }
-
-    // Listar todos los usuarios del sistema con sus roles
-    // Si tiene empresaId, usar empresa_usuarios; si no, usar usuario_roles (sistema médico)
-    let result;
-    
-    if (authUser.empresaId) {
-      // Sistema con empresas
-      result = await pool.query(
-        `SELECT 
-          u.id, 
-          u.nombre_usuario, 
-          u.correo, 
-          u.created_at,
-          r.nombre AS rol_nombre,
-          r.nombre AS rol
-         FROM usuarios u
-         LEFT JOIN empresa_usuarios eu ON eu.usuario_id = u.id AND eu.empresa_id = $1
-         LEFT JOIN roles r ON r.id = eu.rol_id
-         ORDER BY u.id DESC`,
-        [authUser.empresaId]
-      );
-    } else {
-      // Sistema médico (sin empresas)
-      result = await pool.query(
-        `SELECT 
-          u.id, 
-          u.nombre_usuario, 
-          u.correo, 
-          u.created_at,
-          r.nombre AS rol_nombre,
-          r.nombre AS rol
-         FROM usuarios u
-         LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id
-         LEFT JOIN roles r ON r.id = ur.rol_id
-         ORDER BY u.id DESC`
-      );
-    }
-
-    res.json(result.rows);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al listar usuarios",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-router.get("/:id", async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Si tiene empresaId, usar lógica de empresas
-    if (authUser.empresaId) {
-      // Obtener información del usuario y su rol desde empresa_usuarios
-      const result = await pool.query(
-        `SELECT 
-          u.id, 
-          u.nombre_usuario, 
-          u.correo, 
-          u.created_at,
-          eu.rol_id,
-          r.nombre AS rol_nombre
-        FROM usuarios u
-        INNER JOIN empresa_usuarios eu ON eu.usuario_id = u.id AND eu.empresa_id = $2
-        LEFT JOIN roles r ON r.id = eu.rol_id
-        WHERE u.id = $1 AND eu.empresa_id = $2`,
-        [req.params.id, authUser.empresaId]
-      );
-
-      if (result.rows.length === 0)
-        return res.status(404).json({ error: "No encontrado" });
-
-      const usuario = result.rows[0];
-
-      // Verificar si es el único administrador de la empresa
-      if (usuario.rol_id === 1) {
-        // 1 = administrador
-        const adminCount = await pool.query(
-          `SELECT COUNT(*) as count 
-           FROM empresa_usuarios 
-           WHERE empresa_id = $1 AND rol_id = 1`,
-          [authUser.empresaId]
-        );
-        usuario.es_unico_administrador =
-          parseInt(adminCount.rows[0].count) === 1;
-      } else {
-        usuario.es_unico_administrador = false;
-      }
-
-      return res.json(usuario);
-    }
-
-    // Si no tiene empresaId, usar lógica de usuario_roles (sistema médico)
-    // Verificar que el usuario solo pueda ver sus propios datos o sea admin/medico
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map((r) => r.nombre);
-    const isAdminOrMedico =
-      userRoles.includes("admin") || userRoles.includes("medico");
-    const isPaciente = userRoles.includes("paciente") && !isAdminOrMedico;
-
-    // Si es paciente, solo puede ver sus propios datos
-    if (isPaciente && Number(authUser.usuarioId) !== Number(req.params.id)) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "Solo puede ver sus propios datos",
-      });
-    }
-
-    // Obtener información del usuario y su rol desde usuario_roles
-    const result = await pool.query(
-      `SELECT 
-        u.id, 
-        u.nombre_usuario, 
-        u.correo, 
-        u.created_at,
-        ur.rol_id,
-        r.nombre AS rol_nombre
-      FROM usuarios u
-      LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id
-      LEFT JOIN roles r ON r.id = ur.rol_id
-      WHERE u.id = $1
-      LIMIT 1`,
-      [req.params.id]
-    );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    const usuario = result.rows[0];
-    usuario.es_unico_administrador = false; // No aplica para sistema médico
-
-    res.json(usuario);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al obtener usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-router.put("/:id", validate(updateUserSchema), async (req, res) => {
-  const { nombre_usuario, contrasena_hash, correo, rol_id } = req.body;
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Si tiene empresaId, usar lógica de empresas
-    if (authUser.empresaId) {
-      return await updateUsuarioEmpresa(req, res, authUser, {
-        nombre_usuario,
-        contrasena_hash,
-        correo,
-        rol_id,
-      });
-    }
-
-    // Si no tiene empresaId, usar lógica de usuario_roles (sistema médico)
-    return await updateUsuarioSistemaMedico(req, res, authUser, {
-      nombre_usuario,
-      contrasena_hash,
-      correo,
-      rol_id,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al actualizar usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-async function updateUsuarioEmpresa(
-  req,
-  res,
-  authUser,
-  { nombre_usuario, contrasena_hash, correo, rol_id }
-) {
-  try {
-    // Verificar que el usuario autenticado sea administrador
-    const authUserRoleResult = await pool.query(
-      `SELECT eu.rol_id, r.nombre AS rol_nombre
-       FROM empresa_usuarios eu
-       LEFT JOIN roles r ON r.id = eu.rol_id
-       WHERE eu.usuario_id = $1 AND eu.empresa_id = $2`,
-      [authUser.usuarioId, authUser.empresaId]
-    );
-    
-    if (authUserRoleResult.rows.length === 0) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para editar usuarios",
-      });
-    }
-    
-    const authRolId = authUserRoleResult.rows[0].rol_id;
-    const authRolNombre = authUserRoleResult.rows[0].rol_nombre;
-    const isAdmin = authRolId === 1 || authRolNombre === "admin" || authRolNombre === "administrador";
-    
-    if (!isAdmin) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "Solo los administradores pueden editar usuarios",
-      });
-    }
-
-    // Verificar si se está intentando cambiar el rol
+    let nombreRolNuevo = null;
     if (rol_id !== undefined) {
-      // Verificar si el usuario está intentando cambiar su propio rol
-      if (
-        authUser.usuarioId &&
-        Number(authUser.usuarioId) === Number(req.params.id)
-      ) {
-        return res.status(400).json({
-          error: "No se puede cambiar el rol",
-          glosa: "No puedes cambiar tu propio rol",
-        });
+      nombreRolNuevo = await existeRol(rol_id);
+      const rolesActuales = await rolesDe(id);
+      const cambiaRol = !(rolesActuales.length === 1 && rolesActuales[0] === nombreRolNuevo);
+      if (cambiaRol && req.usuario.id === id) throw new ErrorHttp(400, "No se puede cambiar el rol", "No puede cambiar su propio rol");
+      if (cambiaRol && rolesActuales.includes("admin") && nombreRolNuevo !== "admin" && (await cantidadAdmins()) <= 1) {
+        throw new ErrorHttp(400, "No se puede cambiar el rol", "No se puede quitar el rol al único administrador del sistema");
       }
+      if (!cambiaRol) nombreRolNuevo = null;
+    }
 
-      const usuarioActual = await pool.query(
-        `SELECT eu.rol_id 
-         FROM empresa_usuarios eu
-         WHERE eu.usuario_id = $1 AND eu.empresa_id = $2`,
-        [req.params.id, authUser.empresaId]
+    if (nombre_usuario !== undefined || correo !== undefined) {
+      const dup = await pool.query(
+        "SELECT 1 FROM usuarios WHERE id <> $1 AND eliminado_en IS NULL AND (lower(nombre_usuario) = lower($2) OR lower(correo) = lower($3))",
+        [id, nombre_usuario ?? "", correo ?? ""]
       );
+      if (dup.rows.length > 0) throw new ErrorHttp(409, "Usuario o correo duplicado", "El nombre de usuario o el correo electrónico ya están en uso");
+    }
 
-      if (usuarioActual.rows.length > 0 && usuarioActual.rows[0].rol_id === 1) {
-        // Es administrador, verificar si es el único
-        const adminCount = await pool.query(
-          `SELECT COUNT(*) as count 
-           FROM empresa_usuarios 
-           WHERE empresa_id = $1 AND rol_id = 1`,
-          [authUser.empresaId]
-        );
-
-        if (parseInt(adminCount.rows[0].count) === 1 && rol_id !== 1) {
-          return res.status(400).json({
-            error: "No se puede cambiar el rol",
-            glosa:
-              "No se puede cambiar el rol del único administrador de la empresa",
-          });
-        }
+    const cliente = await pool.connect();
+    try {
+      await cliente.query("BEGIN");
+      const sets = [];
+      const valores = [];
+      const asignar = (columna, valor) => {
+        valores.push(valor);
+        sets.push(`${columna} = $${valores.length}`);
+      };
+      if (nombre_usuario !== undefined) asignar("nombre_usuario", nombre_usuario);
+      if (correo !== undefined) asignar("correo", correo);
+      if (contrasena_hash !== undefined) asignar("contrasena", await contrasenas.hashear(contrasena_hash));
+      if (sets.length > 0) {
+        valores.push(id);
+        await cliente.query(`UPDATE usuarios SET ${sets.join(", ")} WHERE id = $${valores.length}`, valores);
       }
-    }
-
-    // Actualizar información del usuario
-    const updateFields = [];
-    const updateValues = [];
-    let paramIndex = 1;
-
-    if (nombre_usuario !== undefined) {
-      updateFields.push(`nombre_usuario=$${paramIndex++}`);
-      updateValues.push(nombre_usuario);
-    }
-    if (contrasena_hash !== undefined) {
-      updateFields.push(`contrasena=$${paramIndex++}`);
-      updateValues.push(contrasena_hash);
-    }
-    if (correo !== undefined) {
-      updateFields.push(`correo=$${paramIndex++}`);
-      updateValues.push(correo);
-    }
-
-    if (updateFields.length > 0) {
-      updateValues.push(req.params.id);
-      const result = await pool.query(
-        `UPDATE usuarios SET ${updateFields.join(
-          ", "
-        )} WHERE id=$${paramIndex} RETURNING id, nombre_usuario, correo, created_at`,
-        updateValues
-      );
-      if (result.rows.length === 0)
-        return res.status(404).json({ error: "No encontrado" });
-    }
-
-    // Actualizar rol si se proporciona
-    if (rol_id !== undefined) {
-      const empresaUsuarioResult = await pool.query(
-        `SELECT id FROM empresa_usuarios WHERE usuario_id = $1 AND empresa_id = $2`,
-        [req.params.id, authUser.empresaId]
-      );
-
-      if (empresaUsuarioResult.rows.length > 0) {
-        await pool.query(
-          `UPDATE empresa_usuarios SET rol_id = $1 WHERE usuario_id = $2 AND empresa_id = $3`,
-          [rol_id, req.params.id, authUser.empresaId]
-        );
+      if (nombreRolNuevo) {
+        await cliente.query("DELETE FROM usuario_roles WHERE usuario_id = $1", [id]);
+        await cliente.query("INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)", [id, rol_id]);
       }
-    }
-
-    // Obtener datos actualizados del usuario
-    const usuarioResult = await pool.query(
-      `SELECT 
-        u.id, 
-        u.nombre_usuario, 
-        u.correo, 
-        u.created_at,
-        eu.rol_id,
-        r.nombre AS rol_nombre
-      FROM usuarios u
-      LEFT JOIN empresa_usuarios eu ON eu.usuario_id = u.id AND eu.empresa_id = $2
-      LEFT JOIN roles r ON r.id = eu.rol_id
-      WHERE u.id = $1`,
-      [req.params.id, authUser.empresaId]
-    );
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `USUARIOS_ACTUALIZAR: actualizó usuario ID ${req.params.id}${
-          rol_id !== undefined ? ` y rol a ${rol_id}` : ""
-        }`,
-      ]
-    );
-
-    res.json(usuarioResult.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al actualizar usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-}
-
-async function updateUsuarioSistemaMedico(
-  req,
-  res,
-  authUser,
-  { nombre_usuario, contrasena_hash, correo, rol_id }
-) {
-  try {
-    // Obtener roles del usuario autenticado
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map((r) => r.nombre);
-    const isAdmin = userRoles.includes("admin") || userRoles.includes("administrador");
-    const isAdminOrMedico =
-      userRoles.includes("admin") || userRoles.includes("administrador") || userRoles.includes("medico");
-    const isPaciente = userRoles.includes("paciente") && !isAdminOrMedico;
-
-    // Si es paciente, solo puede actualizar sus propios datos y no puede cambiar el rol
-    if (isPaciente) {
-      if (Number(authUser.usuarioId) !== Number(req.params.id)) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "Solo puede actualizar sus propios datos",
-        });
+      // Un cambio de rol o de contraseña cierra las sesiones abiertas de esa cuenta (salvo la actual)
+      if (nombreRolNuevo || contrasena_hash !== undefined) {
+        await cliente.query("UPDATE sesiones SET revocada_en = NOW() WHERE usuario_id = $1 AND revocada_en IS NULL AND id <> $2", [id, req.usuario.sesionId]);
       }
-      if (rol_id !== undefined) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "No puede cambiar su rol",
-        });
+      const detalle = [
+        nombre_usuario !== undefined && "nombre de usuario",
+        correo !== undefined && "correo",
+        contrasena_hash !== undefined && "contraseña",
+        nombreRolNuevo && `rol a ${nombreRolNuevo}`,
+      ].filter(Boolean);
+      await registrarAuditoria({ usuarioId: req.usuario.id, accion: `USUARIOS_ACTUALIZAR: actualizó usuario ID ${id} (${detalle.join(", ") || "sin cambios"})`, req }, cliente);
+      await cliente.query("COMMIT");
+    } catch (err) {
+      await cliente.query("ROLLBACK");
+      throw err;
+    } finally {
+      cliente.release();
+    }
+
+    const { rows } = await pool.query(`${SELECT_USUARIO} AND u.id = $1`, [id]);
+    res.json(rows[0]);
+  })
+);
+
+// Eliminar un usuario: eliminación lógica, auditada y con revocación de sus sesiones (INC-06, INC-13)
+router.delete(
+  "/:id",
+  autorizar("USUARIOS_ELIMINAR"),
+  ruta(async (req, res) => {
+    const id = Number(req.params.id);
+    if (id === req.usuario.id) throw new ErrorHttp(400, "Operación no permitida", "No puede eliminar su propia cuenta");
+
+    const cliente = await pool.connect();
+    try {
+      await cliente.query("BEGIN");
+      const { rows } = await cliente.query("SELECT id, nombre_usuario FROM usuarios WHERE id = $1 AND eliminado_en IS NULL FOR UPDATE", [id]);
+      if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El usuario no existe");
+      if ((await rolesDe(id, cliente)).includes("admin") && (await cantidadAdmins(cliente)) <= 1) {
+        throw new ErrorHttp(400, "Operación no permitida", "No se puede eliminar al único administrador del sistema");
       }
+      await cliente.query("UPDATE usuarios SET eliminado_en = NOW() WHERE id = $1", [id]);
+      await cliente.query("UPDATE pacientes SET usuario_id = NULL WHERE usuario_id = $1", [id]);
+      await revocarSesionesDeUsuario(id, cliente);
+      await registrarAuditoria({ usuarioId: req.usuario.id, accion: `USUARIOS_ELIMINAR: eliminó (lógicamente) usuario ID ${id} (${rows[0].nombre_usuario})`, req }, cliente);
+      await cliente.query("COMMIT");
+      res.json({ deleted: true });
+    } catch (err) {
+      await cliente.query("ROLLBACK");
+      throw err;
+    } finally {
+      cliente.release();
     }
-
-    // Si es admin, puede editar cualquier usuario
-    // Si no es admin, solo puede editar sus propios datos (ya verificado arriba para pacientes)
-    if (!isAdmin && Number(authUser.usuarioId) !== Number(req.params.id)) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "Solo los administradores pueden editar otros usuarios",
-      });
-    }
-
-    // Si no es admin o médico, no puede cambiar roles de otros usuarios
-    if (rol_id !== undefined && !isAdminOrMedico) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para cambiar roles",
-      });
-    }
-
-    // Actualizar información del usuario
-    const updateFields = [];
-    const updateValues = [];
-    let paramIndex = 1;
-
-    if (nombre_usuario !== undefined) {
-      updateFields.push(`nombre_usuario=$${paramIndex++}`);
-      updateValues.push(nombre_usuario);
-    }
-    if (contrasena_hash !== undefined) {
-      updateFields.push(`contrasena=$${paramIndex++}`);
-      updateValues.push(contrasena_hash);
-    }
-    if (correo !== undefined) {
-      updateFields.push(`correo=$${paramIndex++}`);
-      updateValues.push(correo);
-    }
-
-    if (updateFields.length > 0) {
-      updateValues.push(req.params.id);
-      const result = await pool.query(
-        `UPDATE usuarios SET ${updateFields.join(
-          ", "
-        )} WHERE id=$${paramIndex} RETURNING id, nombre_usuario, correo, created_at`,
-        updateValues
-      );
-      if (result.rows.length === 0)
-        return res.status(404).json({ error: "No encontrado" });
-    }
-
-    // Actualizar rol si se proporciona y tiene permisos
-    if (rol_id !== undefined && isAdminOrMedico) {
-      // Eliminar roles existentes
-      await pool.query(`DELETE FROM usuario_roles WHERE usuario_id = $1`, [
-        req.params.id,
-      ]);
-      // Agregar nuevo rol
-      await pool.query(
-        `INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)`,
-        [req.params.id, rol_id]
-      );
-    }
-
-    // Obtener datos actualizados del usuario
-    const usuarioResult = await pool.query(
-      `SELECT 
-        u.id, 
-        u.nombre_usuario, 
-        u.correo, 
-        u.created_at,
-        ur.rol_id,
-        r.nombre AS rol_nombre
-      FROM usuarios u
-      LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id
-      LEFT JOIN roles r ON r.id = ur.rol_id
-      WHERE u.id = $1
-      LIMIT 1`,
-      [req.params.id]
-    );
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `USUARIOS_ACTUALIZAR: actualizó usuario ID ${req.params.id}${
-          rol_id !== undefined ? ` y rol a ${rol_id}` : ""
-        }`,
-      ]
-    );
-
-    res.json(usuarioResult.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al actualizar usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-}
-
-router.delete("/:id", async (req, res) => {
-  try {
-    // DEF-01: exigir sesión válida y rol administrador ANTES de eliminar
-    const authUserCheck = getUserFromAuthHeader(req);
-    if (!authUserCheck) {
-      return res.status(401).json({ error: "No autorizado", glosa: "Token inválido" });
-    }
-    if (!(await esAdministrador(authUserCheck))) {
-      return res.status(403).json({
-        error: "Acción no permitida",
-        glosa: "Solo un administrador puede eliminar usuarios",
-      });
-    }
-
-    const result = await pool.query(
-      "DELETE FROM usuarios WHERE id=$1 RETURNING *",
-      [req.params.id]
-    );
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    const authUser = getUserFromAuthHeader(req);
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.nombreUsuario || null,
-        `USUARIOS_ELIMINAR: eliminó usuario ID ${req.params.id}`,
-      ]
-    );
-
-    res.json({ deleted: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al eliminar usuario",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
+  })
+);
 
 module.exports = router;

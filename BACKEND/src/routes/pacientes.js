@@ -1,432 +1,170 @@
+// Gestión de pacientes (RF-2.2 a RF-2.5, RB-1, RB-3, NFR-USAB-4).
+// v2.0: búsqueda de pacientes por RUT o nombre (RF-2.2) y exámenes anidados en la ficha del paciente
+// ("se debe navegar mediante el registro de un paciente para acceder o registrar nuevos exámenes").
 const express = require("express");
 const { pool } = require("../db");
-const jwt = require("jsonwebtoken");
 const validate = require("../middleware/validate");
-const { pacienteSchema, updatePacienteSchema } = require("../validations/pacientes");
-const { normalizeRut } = require("../utils/rut");
+const { validarIds } = require("../middleware/validarId");
+const { ruta, ErrorHttp } = require("../middleware/errores");
+const { autenticar, autorizar } = require("../middleware/auth");
+const { CAMPOS_PACIENTE, pacienteSchema, updatePacienteSchema, busquedaSchema } = require("../validations/pacientes");
+const { examenDePacienteSchema } = require("../validations/examenes");
+const { normalizeRut, rutValido } = require("../utils/rut");
+const { exigirAccesoPaciente, listarExamenesDePaciente, crearExamen } = require("../servicios/clinico");
+const { registrarAuditoria } = require("../auditoria");
+
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || "inseguro";
+validarIds(router, "id");
+router.use(autenticar);
 
-function getUserFromAuthHeader(req) {
-  const auth = req.headers.authorization || "";
-  if (!auth.startsWith("Bearer ")) return null;
-  try {
-    const token = auth.substring(7);
-    return jwt.verify(token, JWT_SECRET);
-  } catch {
-    return null;
-  }
-}
+const SELECT_PACIENTE = `
+  SELECT p.*, u.nombre_usuario,
+         (SELECT COUNT(*)::int FROM examen_medico em WHERE em.paciente_id = p.id AND em.eliminado_en IS NULL) AS examenes_count
+    FROM pacientes p
+    LEFT JOIN usuarios u ON u.id = p.usuario_id AND u.eliminado_en IS NULL
+   WHERE p.eliminado_en IS NULL`;
 
-function requireRole(req, allowedRoles) {
-  const authUser = getUserFromAuthHeader(req);
-  if (!authUser) {
-    return { error: "No autorizado", status: 401 };
-  }
-  
-  // Obtener roles del usuario
-  return pool.query(
-    `SELECT r.nombre 
-     FROM usuario_roles ur
-     JOIN roles r ON r.id = ur.rol_id
-     WHERE ur.usuario_id = $1`,
-    [authUser.usuarioId]
-  ).then(result => {
-    const userRoles = result.rows.map(r => r.nombre);
-    const hasRole = allowedRoles.some(role => userRoles.includes(role));
-    if (!hasRole) {
-      return { error: "No autorizado", status: 403 };
+// Escapa los comodines de LIKE para que la búsqueda sea literal
+const literalLike = (texto) => texto.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+// Listado de pacientes (médico y administrador)
+router.get(
+  "/",
+  autorizar("PACIENTES_LISTAR"),
+  ruta(async (req, res) => {
+    const { rows } = await pool.query(`${SELECT_PACIENTE} ORDER BY p.id DESC`);
+    res.json(rows);
+  })
+);
+
+// RF-2.2 · Buscar pacientes por RUT (con o sin puntos) o por nombre y apellidos
+router.get(
+  "/buscar",
+  autorizar("PACIENTES_BUSCAR"),
+  validate(busquedaSchema, "query"),
+  ruta(async (req, res) => {
+    const q = req.query.q;
+    let rows;
+    if (/^[\d.]+-?[\dkK]?$/.test(q.replace(/\s/g, "")) && /\d{4,}/.test(q.replace(/\./g, ""))) {
+      // Búsqueda por RUT: exacta si el RUT es válido, por prefijo del número si está incompleto
+      const rut = normalizeRut(q);
+      const numero = rut.split("-")[0];
+      ({ rows } = await pool.query(
+        `${SELECT_PACIENTE} AND (upper(p.rut) = $1 OR split_part(p.rut, '-', 1) LIKE $2) ORDER BY p.apellido_paterno, p.primer_nombre LIMIT 50`,
+        [rutValido(q) ? rut : "", `${literalLike(numero)}%`]
+      ));
+    } else {
+      const patron = `%${literalLike(q.toLowerCase())}%`;
+      ({ rows } = await pool.query(
+        `${SELECT_PACIENTE} AND lower(p.primer_nombre || ' ' || p.apellido_paterno || ' ' || coalesce(p.apellido_materno, '')) LIKE $1
+          ORDER BY p.apellido_paterno, p.primer_nombre LIMIT 50`,
+        [patron]
+      ));
     }
-    return { authUser, userRoles };
-  }).catch(err => {
-    return { error: "Error al verificar roles", status: 500 };
-  });
-}
+    res.json({ total: rows.length, registrado: rows.length > 0, resultados: rows });
+  })
+);
 
-// Crear paciente (solo médico y admin)
-router.post("/", validate(pacienteSchema), async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["medico", "admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-    const { authUser } = authCheck;
+// Buscar por RUT exacto (se mantiene por compatibilidad con la versión anterior del frontend)
+router.get(
+  "/buscar/rut/:rut",
+  autorizar("PACIENTES_BUSCAR"),
+  ruta(async (req, res) => {
+    const rut = normalizeRut(String(req.params.rut).slice(0, 15));
+    const { rows } = await pool.query(`${SELECT_PACIENTE} AND upper(p.rut) = $1`, [rut]);
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "No hay un paciente registrado con ese RUT");
+    res.json(rows[0]);
+  })
+);
 
-    const {
-      rut,
-      primer_nombre,
-      apellido_paterno,
-      apellido_materno,
-      fecha_nacimiento,
-      sexo,
-      nacionalidad,
-      estado_civil,
-      email,
-      telefono,
-      direccion,
-      contacto_emergencia_nombre,
-      contacto_emergencia_telefono,
-      contacto_emergencia_relacion,
-      tipo_prevision,
-      tiene_convenio,
-      grupo_sanguineo,
-      alergias,
-      enfermedades_cronicas,
-      discapacidades,
-      observaciones_medicas_generales,
-      usuario_id,
-    } = req.body;
+router.post(
+  "/",
+  autorizar("PACIENTES_CREAR"),
+  validate(pacienteSchema),
+  ruta(async (req, res) => {
+    const datos = { ...req.body, rut: normalizeRut(req.body.rut) };
+    const existe = await pool.query("SELECT 1 FROM pacientes WHERE upper(rut) = $1 AND eliminado_en IS NULL", [datos.rut]);
+    if (existe.rows.length > 0) throw new ErrorHttp(409, "Paciente ya registrado", "Ya existe un paciente registrado con ese RUT");
 
-    const result = await pool.query(
-      `INSERT INTO pacientes (
-        rut, primer_nombre, apellido_paterno, apellido_materno,
-        fecha_nacimiento, sexo, nacionalidad, estado_civil,
-        email, telefono, direccion,
-        contacto_emergencia_nombre, contacto_emergencia_telefono, contacto_emergencia_relacion,
-        tipo_prevision, tiene_convenio,
-        grupo_sanguineo, alergias, enfermedades_cronicas, discapacidades, observaciones_medicas_generales,
-        usuario_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING *`,
-      [
-        normalizeRut(rut),
-        primer_nombre,
-        apellido_paterno,
-        apellido_materno || null,
-        fecha_nacimiento,
-        sexo,
-        nacionalidad || null,
-        estado_civil || null,
-        email,
-        telefono || null,
-        direccion || null,
-        contacto_emergencia_nombre || null,
-        contacto_emergencia_telefono || null,
-        contacto_emergencia_relacion || null,
-        tipo_prevision || null,
-        tiene_convenio || false,
-        grupo_sanguineo || null,
-        alergias || null,
-        enfermedades_cronicas || null,
-        discapacidades || null,
-        observaciones_medicas_generales || null,
-        usuario_id || null,
-      ]
+    const columnas = CAMPOS_PACIENTE.filter((c) => datos[c] !== undefined);
+    const { rows } = await pool.query(
+      `INSERT INTO pacientes (${columnas.join(", ")}) VALUES (${columnas.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING *`,
+      columnas.map((c) => datos[c])
     );
+    await registrarAuditoria({ usuarioId: req.usuario.id, accion: `PACIENTES_CREAR: creó paciente ID ${rows[0].id}`, req });
+    res.status(201).json(rows[0]);
+  })
+);
 
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `PACIENTES_CREAR: creó paciente ${primer_nombre} ${apellido_paterno} (RUT: ${rut})`,
-      ]
+// Ver ficha: médico y administrador cualquiera; el paciente solo la propia
+router.get(
+  "/:id",
+  autorizar("PACIENTES_VER"),
+  ruta(async (req, res) => {
+    await exigirAccesoPaciente(req, req.params.id);
+    const { rows } = await pool.query(`${SELECT_PACIENTE} AND p.id = $1`, [req.params.id]);
+    res.json(rows[0]);
+  })
+);
+
+// Editar ficha: solo médico y administrador. El paciente tiene solo lectura (RB-1, corrige INC-25)
+router.put(
+  "/:id",
+  autorizar("PACIENTES_EDITAR"),
+  validate(updatePacienteSchema),
+  ruta(async (req, res) => {
+    const datos = { ...req.body };
+    if (datos.rut !== undefined) {
+      datos.rut = normalizeRut(datos.rut);
+      const dup = await pool.query("SELECT 1 FROM pacientes WHERE upper(rut) = $1 AND id <> $2 AND eliminado_en IS NULL", [datos.rut, req.params.id]);
+      if (dup.rows.length > 0) throw new ErrorHttp(409, "RUT duplicado", "Ya existe otro paciente registrado con ese RUT");
+    }
+    const columnas = CAMPOS_PACIENTE.filter((c) => datos[c] !== undefined);
+    if (columnas.length === 0) throw new ErrorHttp(400, "Error de validación", "Debe proporcionar al menos un campo para actualizar");
+
+    const valores = columnas.map((c) => datos[c]);
+    valores.push(req.params.id);
+    const { rows } = await pool.query(
+      `UPDATE pacientes SET ${columnas.map((c, i) => `${c} = $${i + 1}`).join(", ")} WHERE id = $${valores.length} AND eliminado_en IS NULL RETURNING *`,
+      valores
     );
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El paciente no existe");
+    await registrarAuditoria({ usuarioId: req.usuario.id, accion: `PACIENTES_ACTUALIZAR: actualizó paciente ID ${req.params.id} (${columnas.join(", ")})`, req });
+    res.json(rows[0]);
+  })
+);
 
-    res.status(201).json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    if (err.code === "23505") {
-      return res.status(400).json({
-        error: "Error al crear paciente",
-        glosa: "El RUT o email ya existe",
-      });
-    }
-    res.status(500).json({
-      error: "Error al crear paciente",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Listar pacientes (médico y admin)
-router.get("/", async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["medico", "admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-
-    const result = await pool.query(
-      `SELECT p.*, u.nombre_usuario 
-       FROM pacientes p
-       LEFT JOIN usuarios u ON u.id = p.usuario_id
-       ORDER BY p.id DESC`
-    );
-
-    res.json(result.rows);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al listar pacientes",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Obtener paciente por ID (médico, admin y paciente - solo sus propios datos)
-router.get("/:id", async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Obtener roles del usuario
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map(r => r.nombre);
-
-    // Verificar permisos
-    const isMedicoOrAdmin = userRoles.includes("medico") || userRoles.includes("admin");
-    const isPaciente = userRoles.includes("paciente") && !isMedicoOrAdmin;
-
-    if (!isMedicoOrAdmin && !isPaciente) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-
-    // Si es paciente, verificar que solo pueda ver sus propios datos
-    if (isPaciente) {
-      const pacienteResult = await pool.query(
-        "SELECT id FROM pacientes WHERE usuario_id = $1",
-        [authUser.usuarioId]
-      );
-
-      if (pacienteResult.rows.length === 0) {
-        return res.status(404).json({
-          error: "Paciente no encontrado",
-          glosa: "No se encontró información de paciente asociada a su cuenta",
-        });
-      }
-
-      const pacienteId = pacienteResult.rows[0].id;
-      if (pacienteId.toString() !== req.params.id) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "Solo puede ver sus propios datos",
-        });
-      }
-    }
-
-    const result = await pool.query(
-      `SELECT p.*, u.nombre_usuario 
-       FROM pacientes p
-       LEFT JOIN usuarios u ON u.id = p.usuario_id
-       WHERE p.id = $1`,
-      [req.params.id]
-    );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    res.json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al obtener paciente",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Buscar paciente por RUT (médico y admin)
-router.get("/buscar/rut/:rut", async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["medico", "admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-
-    const { rut } = req.params;
-    const normalizedRut = normalizeRut(rut);
-    
-    const result = await pool.query(
-      `SELECT p.*, u.nombre_usuario 
-       FROM pacientes p
-       LEFT JOIN usuarios u ON u.id = p.usuario_id
-       WHERE p.rut = $1`,
-      [normalizedRut]
-    );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    res.json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al buscar paciente",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Actualizar paciente (médico, admin y paciente - solo sus propios datos)
-router.put("/:id", validate(updatePacienteSchema), async (req, res) => {
-  try {
-    const authUser = getUserFromAuthHeader(req);
-    if (!authUser) {
-      return res.status(401).json({
-        error: "No autorizado",
-        glosa: "Token inválido",
-      });
-    }
-
-    // Obtener roles del usuario
-    const userRolesResult = await pool.query(
-      `SELECT r.nombre 
-       FROM usuario_roles ur
-       JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1`,
-      [authUser.usuarioId]
-    );
-    const userRoles = userRolesResult.rows.map(r => r.nombre);
-
-    // Verificar permisos
-    const isMedicoOrAdmin = userRoles.includes("medico") || userRoles.includes("admin");
-    const isPaciente = userRoles.includes("paciente") && !isMedicoOrAdmin;
-
-    if (!isMedicoOrAdmin && !isPaciente) {
-      return res.status(403).json({
-        error: "No autorizado",
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-
-    // Si es paciente, verificar que solo pueda actualizar sus propios datos
-    if (isPaciente) {
-      const pacienteResult = await pool.query(
-        "SELECT id FROM pacientes WHERE usuario_id = $1",
-        [authUser.usuarioId]
-      );
-
-      if (pacienteResult.rows.length === 0) {
-        return res.status(404).json({
-          error: "Paciente no encontrado",
-          glosa: "No se encontró información de paciente asociada a su cuenta",
-        });
-      }
-
-      const pacienteId = pacienteResult.rows[0].id;
-      if (pacienteId.toString() !== req.params.id) {
-        return res.status(403).json({
-          error: "No autorizado",
-          glosa: "Solo puede actualizar sus propios datos",
-        });
-      }
-    }
-
-    const updateFields = [];
-    const updateValues = [];
-    let paramIndex = 1;
-
-    const allowedFields = [
-      "rut", "primer_nombre", "apellido_paterno", "apellido_materno",
-      "fecha_nacimiento", "sexo", "nacionalidad", "estado_civil",
-      "email", "telefono", "direccion",
-      "contacto_emergencia_nombre", "contacto_emergencia_telefono", "contacto_emergencia_relacion",
-      "tipo_prevision", "tiene_convenio",
-      "grupo_sanguineo", "alergias", "enfermedades_cronicas", "discapacidades", "observaciones_medicas_generales",
-      "usuario_id"
-    ];
-
-    for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        updateFields.push(`${field}=$${paramIndex++}`);
-        // Normalizar RUT si es el campo rut
-        updateValues.push(field === "rut" ? normalizeRut(req.body[field]) : req.body[field]);
-      }
-    }
-
-    if (updateFields.length === 0) {
-      return res.status(400).json({
-        error: "Error de validación",
-        glosa: "Debe proporcionar al menos un campo para actualizar",
-      });
-    }
-
-    updateValues.push(req.params.id);
-    const result = await pool.query(
-      `UPDATE pacientes SET ${updateFields.join(", ")} WHERE id=$${paramIndex} RETURNING *`,
-      updateValues
-    );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `PACIENTES_ACTUALIZAR: actualizó paciente ID ${req.params.id}`,
-      ]
-    );
-
-    res.json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al actualizar paciente",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
-
-// Eliminar paciente (solo admin)
-router.delete("/:id", async (req, res) => {
-  try {
-    const authCheck = await requireRole(req, ["admin"]);
-    if (authCheck.error) {
-      return res.status(authCheck.status).json({
-        error: authCheck.error,
-        glosa: "No tiene permisos para realizar esta acción",
-      });
-    }
-    const { authUser } = authCheck;
-
-    const result = await pool.query(
-      "DELETE FROM pacientes WHERE id=$1 RETURNING *",
-      [req.params.id]
-    );
-
-    if (result.rows.length === 0)
-      return res.status(404).json({ error: "No encontrado" });
-
-    await pool.query(
-      "INSERT INTO auditoria (usuario_id, accion) VALUES ($1, $2)",
-      [
-        authUser?.usuarioId || null,
-        `PACIENTES_ELIMINAR: eliminó paciente ID ${req.params.id}`,
-      ]
-    );
-
+// Eliminar paciente: solo administrador, eliminación lógica (se conserva el historial clínico)
+router.delete(
+  "/:id",
+  autorizar("PACIENTES_ELIMINAR"),
+  ruta(async (req, res) => {
+    const { rows } = await pool.query("UPDATE pacientes SET eliminado_en = NOW() WHERE id = $1 AND eliminado_en IS NULL RETURNING id", [req.params.id]);
+    if (rows.length === 0) throw new ErrorHttp(404, "No encontrado", "El paciente no existe");
+    await registrarAuditoria({ usuarioId: req.usuario.id, accion: `PACIENTES_ELIMINAR: eliminó (lógicamente) paciente ID ${req.params.id}`, req });
     res.json({ deleted: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({
-      error: "Error al eliminar paciente",
-      glosa: err.message || err.toString(),
-    });
-  }
-});
+  })
+);
+
+// ---------------------------------------------------------------------------------------------
+// Exámenes de un paciente (NFR-USAB-4): primero se accede al paciente y luego a sus exámenes
+// ---------------------------------------------------------------------------------------------
+router.get(
+  "/:id/examenes",
+  autorizar("EXAMENES_VER"),
+  ruta(async (req, res) => {
+    await exigirAccesoPaciente(req, req.params.id);
+    res.json(await listarExamenesDePaciente(req.params.id));
+  })
+);
+
+router.post(
+  "/:id/examenes",
+  autorizar("EXAMENES_CREAR"),
+  validate(examenDePacienteSchema),
+  ruta(async (req, res) => {
+    res.status(201).json(await crearExamen(req, req.params.id, req.body));
+  })
+);
 
 module.exports = router;
-

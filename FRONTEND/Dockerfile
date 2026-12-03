@@ -1,10 +1,10 @@
 # Etapa 1: Construcción
-FROM node:20 AS builder
+FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Argumento para la URL de la API
-ARG VITE_API_URL=http://localhost:4000
+# La API se consume a través del mismo origen (Nginx la publica en /api por HTTPS)
+ARG VITE_API_URL=/api
 
 COPY package*.json ./
 
@@ -18,12 +18,18 @@ ENV VITE_API_URL=${VITE_API_URL}
 
 RUN npm run build
 
-# Etapa 2: Producción (versión de Nginx fija)
-FROM nginx:1.27-alpine
+# Etapa 2: Producción (Nginx con versión fija y soporte vigente, INC-52)
+FROM nginx:1.29-alpine
+
+ENV PUERTO_HTTPS_PUBLICO=443
+ENV NGINX_ENVSUBST_FILTER=PUERTO_HTTPS_PUBLICO
 
 COPY --from=builder /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# La plantilla se procesa al iniciar (envsubst) para conocer el puerto HTTPS publicado
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 
-EXPOSE 80
+EXPOSE 80 443
+
+HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -q -O /dev/null http://127.0.0.1/salud || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
