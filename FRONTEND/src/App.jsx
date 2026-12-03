@@ -15,7 +15,7 @@ const PacientesList = lazy(() => import("./pages/pacientes/PacientesList"));
 const PacienteForm = lazy(() => import("./pages/pacientes/PacienteForm"));
 const PacienteFicha = lazy(() => import("./pages/pacientes/PacienteFicha"));
 const ExamenDetalle = lazy(() => import("./pages/examenes/ExamenDetalle"));
-const MisResultados = lazy(() => import("./pages/examenes/MisResultados"));
+import MisResultados from "./pages/examenes/MisResultados"; // página principal del paciente: en el paquete inicial (LCP)
 const AuditoriaList = lazy(() => import("./pages/auditoria/AuditoriaList"));
 import Home from "./pages/Home"; // página de llegada tras el login: se incluye en el paquete inicial (LCP)
 const PoliticaPrivacidad = lazy(() => import("./pages/informacion/PoliticaPrivacidad"));

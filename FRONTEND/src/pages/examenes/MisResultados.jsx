@@ -37,18 +37,19 @@ export default function MisResultados() {
       if (user?.pacienteId) {
         const { data } = await api.get(`/pacientes/${user.pacienteId}/examenes`);
         setExamenes(data || []);
-        
-        // Cargar documentos para cada examen
-        const documentosData = {};
-        for (const examen of data || []) {
-          try {
-            const docsRes = await api.get(`/documentos/examen/${examen.id}`);
-            documentosData[examen.id] = docsRes.data || [];
-          } catch {
-            documentosData[examen.id] = [];
-          }
-        }
-        setDocumentos(documentosData);
+        // v2.0 (NFR-PERF-2, INC-39): la lista se muestra apenas llegan los exámenes; los documentos se
+        // completan después, pidiéndolos todos en paralelo (antes se pedían uno tras otro y la página
+        // esperaba a tenerlos todos)
+        setLoading(false);
+        const listas = await Promise.all(
+          (data || []).map((examen) =>
+            api
+              .get(`/documentos/examen/${examen.id}`)
+              .then((r) => [examen.id, r.data || []])
+              .catch(() => [examen.id, []])
+          )
+        );
+        setDocumentos(Object.fromEntries(listas));
       }
     } catch (error) {
       console.error("Error al cargar exámenes:", error);
@@ -68,18 +69,17 @@ export default function MisResultados() {
     }
   };
 
+  // El título se muestra de inmediato; solo la lista espera a la API (LCP en móviles, INC-39)
   if (loading) {
     return (
-      <Stack
-        spacing={3}
-        alignItems="center"
-        justifyContent="center"
-        sx={{ minHeight: "400px" }}
-      >
-        <CircularProgress size={60} />
-        <Typography variant="h6" color="text.secondary">
-          Cargando tus resultados...
+      <Stack spacing={3}>
+        <Typography variant="h5" component="h1" color="primary">
+          Mis Resultados Médicos
         </Typography>
+        <Stack direction="row" spacing={2} alignItems="center" role="status">
+          <CircularProgress size={28} aria-label="Cargando" />
+          <Typography color="text.secondary">Cargando sus resultados...</Typography>
+        </Stack>
       </Stack>
     );
   }
@@ -120,7 +120,7 @@ export default function MisResultados() {
                       </Typography>
                     </Box>
                     <Chip
-                      label={`${(documentos[examen.id] || []).length} documento(s)`}
+                      label={documentos[examen.id] ? `${documentos[examen.id].length} documento(s)` : "Cargando documentos…"}
                       variant="outlined"
                       size="small"
                       sx={{ display: { xs: "none", sm: "inline-flex" } }}
