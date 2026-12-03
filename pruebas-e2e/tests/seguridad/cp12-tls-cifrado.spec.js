@@ -4,7 +4,7 @@
 // PostgreSQL exige TLS en toda conexión TCP.
 const https = require("https");
 const { test, expect, request } = require("@playwright/test");
-const { psql, docker } = require("../apoyo");
+const { psql, docker, nuevaApi, token, crearExamen, subirDocumento } = require("../apoyo");
 
 const HOST = "localhost";
 const PUERTO_HTTPS = Number(process.env.PORT_FRONTEND || 3334);
@@ -85,8 +85,12 @@ test("CP-12 V08 · Las contraseñas se almacenan como hash bcrypt — corregido 
 });
 
 test("CP-12 V09 · Los documentos clínicos se guardan cifrados en el volumen del backend (NFR-SEG-3)", async () => {
-  const ref = psql("SELECT ruta_archivo FROM documentos_examen WHERE ruta_archivo IS NOT NULL ORDER BY id DESC LIMIT 1");
-  test.skip(!ref, "Aún no hay documentos subidos");
+  // Se sube un PDF por la API y se revisa su archivo dentro del contenedor del backend
+  const api = await nuevaApi();
+  const t = await token(api, "medico");
+  const examen = (await crearExamen(api, t, 1)).body;
+  const subida = await (await subirDocumento(api, t, examen.id, 1, "cifrado.pdf")).json();
+  const ref = psql(`SELECT ruta_archivo FROM documentos_examen WHERE id = ${Number(subida.documentos[0].id)}`);
   const inicio = docker(`exec cuidarteplus-backend-et head -c 5 /app/uploads/documentos/${ref}`);
   expect(inicio).not.toContain("%PDF");
 });

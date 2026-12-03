@@ -172,7 +172,7 @@ router.get(
   autorizar("EXAMENES_VER"),
   ruta(async (req, res) => {
     await exigirAccesoPaciente(req, req.params.id);
-    res.json(await listarExamenesDePaciente(req.params.id));
+    res.json(await listarExamenesDePaciente(req.params.id, { incluirDocumentos: req.query.incluir === "documentos" }));
   })
 );
 

@@ -927,6 +927,18 @@
               "type": "integer",
               "minimum": 1
             }
+          },
+          {
+            "name": "incluir",
+            "in": "query",
+            "required": false,
+            "description": "Con el valor 'documentos', cada examen incluye la lista de sus documentos",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentos"
+              ]
+            }
           }
         ]
       },

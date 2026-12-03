@@ -1,4 +1,3 @@
-import { Formik, Form, Field, ErrorMessage } from "formik";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import bgRegistro from "../../assets/bg-registro.jpg";
@@ -23,7 +22,6 @@ import {
   Paper,
   Typography,
 } from "@mui/material";
-import { loginSchema } from "../../validations/auth";
 import { useState } from "react";
 
 export default function Login() {
@@ -31,6 +29,38 @@ export default function Login() {
   const navigate = useNavigate();
   const [openDialog, setOpenDialog] = useState(false);
   const [errorLogin, setErrorLogin] = useState(null);
+  // Formulario de dos campos con estado propio (sin Formik ni Yup): la pantalla de ingreso descarga
+  // menos JavaScript y la aplicación carga antes en móviles (NFR-PERF-2, INC-39)
+  const [valores, setValores] = useState({ nombre_usuario: "", password: "" });
+  const [errores, setErrores] = useState({});
+  const [enviando, setEnviando] = useState(false);
+
+  const validar = ({ nombre_usuario, password }) => {
+    const e = {};
+    if (!nombre_usuario.trim()) e.nombre_usuario = "El nombre de usuario es requerido";
+    else if (nombre_usuario.trim().length < 3) e.nombre_usuario = "El nombre de usuario debe tener al menos 3 caracteres";
+    else if (nombre_usuario.length > 50) e.nombre_usuario = "El nombre de usuario no puede exceder 50 caracteres";
+    if (!password) e.password = "La contraseña es requerida";
+    return e;
+  };
+
+  const cambiar = (e) => {
+    setValores((v) => ({ ...v, [e.target.name]: e.target.value }));
+    setErrores((x) => ({ ...x, [e.target.name]: undefined }));
+  };
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    const encontrados = validar(valores);
+    setErrores(encontrados);
+    if (Object.keys(encontrados).length > 0) return;
+    setEnviando(true);
+    try {
+      await onSubmit({ ...valores, nombre_usuario: valores.nombre_usuario.trim() });
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   // v2.0 (INC-42, INC-46): el error se muestra junto al formulario, en texto legible, una sola vez
   // y con una indicación de cómo resolverlo (no como notificación flotante lejos del formulario).
@@ -80,13 +110,7 @@ export default function Login() {
           <h1 className="font-bold text-4xl text-center mb-6 text-primary">
             Iniciar Sesión
           </h1>
-          <Formik
-            initialValues={{ nombre_usuario: "", password: "" }}
-            validationSchema={loginSchema}
-            onSubmit={onSubmit}
-          >
-            {({ isSubmitting }) => (
-              <Form className="space-y-6">
+              <form className="space-y-6" onSubmit={enviar} noValidate>
                 <div>
                   <label
                     htmlFor="nombre_usuario"
@@ -94,18 +118,22 @@ export default function Login() {
                   >
                     Nombre de usuario
                   </label>
-                  <Field
+                  <input
                     id="nombre_usuario"
                     name="nombre_usuario"
+                    value={valores.nombre_usuario}
+                    onChange={cambiar}
+                    aria-invalid={Boolean(errores.nombre_usuario)}
+                    autoComplete="username"
                     type="text"
                     data-testid="input-nombre-usuario"
                     className="w-full px-3 py-3 text-base border border-gray-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
                   />
-                  <ErrorMessage
-                    name="nombre_usuario"
-                    component="div"
-                    className="text-red-700 text-base mt-1" role="alert"
-                  />
+                  {errores.nombre_usuario && (
+                    <div className="text-red-700 text-base mt-1" role="alert">
+                      {errores.nombre_usuario}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label
@@ -114,22 +142,26 @@ export default function Login() {
                   >
                     Contraseña
                   </label>
-                  <Field
+                  <input
                     id="password"
                     name="password"
+                    value={valores.password}
+                    onChange={cambiar}
+                    aria-invalid={Boolean(errores.password)}
+                    autoComplete="current-password"
                     type="password"
                     data-testid="input-password"
                     className="w-full px-3 py-3 text-base border border-gray-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent hover:border-secondary transition-colors"
                   />
-                  <ErrorMessage
-                    name="password"
-                    component="div"
-                    className="text-red-700 text-base mt-1" role="alert"
-                  />
+                  {errores.password && (
+                    <div className="text-red-700 text-base mt-1" role="alert">
+                      {errores.password}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="submit"
-                  disabled={loading || isSubmitting}
+                  disabled={loading || enviando}
                   data-testid="button-login"
                   className="w-full text-white mt-4 py-3 text-lg font-semibold bg-secondary rounded-lg hover:bg-primary hover:shadow-lg hover:-translate-y-0.5 disabled:bg-gray-500 disabled:text-gray-400 disabled:cursor-not-allowed transition-all duration-300"
                 >
@@ -159,9 +191,7 @@ export default function Login() {
                     Regístrate
                   </Link>
                 </p>
-              </Form>
-            )}
-          </Formik>
+              </form>
         </div>
       </main>
 

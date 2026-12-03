@@ -46,9 +46,20 @@ async function obtenerExamen(req, examenId) {
   return rows[0];
 }
 
-async function listarExamenesDePaciente(pacienteId) {
+// Exámenes de un paciente. Con incluirDocumentos, cada examen trae la lista de sus documentos (una sola
+// consulta adicional en vez de una petición por examen desde el navegador).
+async function listarExamenesDePaciente(pacienteId, { incluirDocumentos = false } = {}) {
   const { rows } = await pool.query(`${SELECT_EXAMEN} AND em.paciente_id = $1 ${GROUP_EXAMEN} ORDER BY em.created_at DESC, em.id DESC`, [pacienteId]);
-  return rows;
+  if (!incluirDocumentos || rows.length === 0) return rows;
+  const docs = await pool.query(
+    `SELECT id, examen_medico_id, nombre_archivo, tipo_mime, tamano_bytes, created_at
+       FROM documentos_examen WHERE examen_medico_id = ANY($1::bigint[]) AND eliminado_en IS NULL
+      ORDER BY created_at DESC, id DESC`,
+    [rows.map((e) => e.id)]
+  );
+  const porExamen = new Map(rows.map((e) => [String(e.id), []]));
+  for (const d of docs.rows) porExamen.get(String(d.examen_medico_id)).push(d);
+  return rows.map((e) => ({ ...e, documentos: porExamen.get(String(e.id)) }));
 }
 
 async function crearExamen(req, pacienteId, datos) {

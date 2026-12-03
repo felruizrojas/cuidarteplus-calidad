@@ -35,21 +35,11 @@ export default function MisResultados() {
     try {
       setLoading(true);
       if (user?.pacienteId) {
-        const { data } = await api.get(`/pacientes/${user.pacienteId}/examenes`);
+        // v2.0 (NFR-PERF-2, INC-39): una sola petición trae los exámenes con sus documentos
+        // (antes se hacía una petición por examen, una tras otra)
+        const { data } = await api.get(`/pacientes/${user.pacienteId}/examenes`, { params: { incluir: "documentos" } });
         setExamenes(data || []);
-        // v2.0 (NFR-PERF-2, INC-39): la lista se muestra apenas llegan los exámenes; los documentos se
-        // completan después, pidiéndolos todos en paralelo (antes se pedían uno tras otro y la página
-        // esperaba a tenerlos todos)
-        setLoading(false);
-        const listas = await Promise.all(
-          (data || []).map((examen) =>
-            api
-              .get(`/documentos/examen/${examen.id}`)
-              .then((r) => [examen.id, r.data || []])
-              .catch(() => [examen.id, []])
-          )
-        );
-        setDocumentos(Object.fromEntries(listas));
+        setDocumentos(Object.fromEntries((data || []).map((e) => [e.id, e.documentos || []])));
       }
     } catch (error) {
       console.error("Error al cargar exámenes:", error);

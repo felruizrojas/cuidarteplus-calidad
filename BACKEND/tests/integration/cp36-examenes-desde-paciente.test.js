@@ -1,7 +1,7 @@
 // CP-36 · Acceso y registro de exámenes desde la ficha del paciente (ERS v2.0 §2.2, NFR-USAB-4, RF-3.1, RF-4.1)
 // Herramienta: Jest + Supertest + PostgreSQL real.
 const { pool } = require("../../src/db");
-const { app, request, auth, iniciarSesionComo, crearPaciente, registrarPacienteConCuenta } = require("../apoyo");
+const { app, request, auth, iniciarSesionComo, crearPaciente, registrarPacienteConCuenta, subirDocumento } = require("../apoyo");
 
 let tokenMedico, tokenPaciente, paciente;
 
@@ -35,6 +35,14 @@ describe("CP-36 · El médico registra y consulta exámenes desde la ficha del p
     expect(res.body.length).toBe(2);
     expect(res.body.every((e) => String(e.paciente_id) === String(paciente.id))).toBe(true);
     expect(res.body.find((e) => e.id === examen.id)).toMatchObject({ tipo_examen_nombre: "Glicemia", documentos_count: 0 });
+  });
+
+  test("CP-36 V03b · Con ?incluir=documentos, cada examen trae sus documentos en la misma respuesta", async () => {
+    await subirDocumento(tokenMedico, examen.id, paciente.id, "glicemia.pdf");
+    const res = await request(app).get(`/pacientes/${paciente.id}/examenes`).query({ incluir: "documentos" }).set(auth(tokenMedico));
+    const conDoc = res.body.find((e) => e.id === examen.id);
+    expect(conDoc.documentos.map((d) => d.nombre_archivo)).toEqual(["glicemia.pdf"]);
+    expect(res.body.every((e) => Array.isArray(e.documentos))).toBe(true);
   });
 
   test("CP-36 V04 · La ficha del paciente informa cuántos exámenes tiene", async () => {
