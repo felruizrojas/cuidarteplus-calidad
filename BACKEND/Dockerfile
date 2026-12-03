@@ -1,5 +1,5 @@
-# Imagen base con soporte vigente (Node 18 ya no recibe actualizaciones de seguridad)
-FROM node:25-alpine
+# Imagen base Node 24 LTS (soporte de largo plazo; las versiones impares como Node 25 no son LTS)
+FROM node:24-alpine
 
 WORKDIR /app
 ENV NODE_ENV=production
