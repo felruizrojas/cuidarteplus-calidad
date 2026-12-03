@@ -10,7 +10,8 @@ const psql = (db, sql) =>
   execSync(`docker exec ${CONTENEDOR} psql -U postgres -d ${db} -tAc "${sql}"`, { encoding: "utf8" }).trim();
 const TABLAS = ["usuarios", "roles", "usuario_roles", "pacientes", "tipo_examen_medico", "examen_medico", "documentos_examen", "auditoria"];
 const conteos = (db) => TABLAS.map((t) => `${t}=${psql(db, `SELECT COUNT(*) FROM ${t}`)}`).join(";");
-const huellas = (db) => psql(db, "SELECT COALESCE(string_agg(md5(documento), ',' ORDER BY id), '') FROM documentos_examen");
+// v2.0: los documentos están en el storage cifrado; la BD guarda su referencia y su hash SHA-256
+const huellas = (db) => psql(db, "SELECT COALESCE(string_agg(md5(COALESCE(ruta_archivo, '') || COALESCE(hash_sha256, '')), ',' ORDER BY id), '') FROM documentos_examen");
 
 function buscarEnRepositorio(regex, ignorar = /node_modules|\.git|reportes|coverage|playwright-report/) {
   const encontrados = [];
@@ -44,8 +45,12 @@ afterAll(() => {
 });
 
 describe("CP-24 · Respaldo, restauración y migración de datos", () => {
-  test.failing("CP-24 V01 · Existe una política de respaldo documentada o automatizada (INC-33)", () => {
-    expect(buscarEnRepositorio(/backup|respaldo/i).filter((f) => !/tests?[\\/]/.test(f))).not.toEqual([]);
+  test("CP-24 V01 · Existe una política de respaldo documentada o automatizada — corregido v2.0 (INC-33)", () => {
+    // Servicio de respaldo programado (pg_dump + documentos, retención y SHA-256) y script de restauración
+    expect(buscarEnRepositorio(/^respaldar\.sh$|^restaurar\.sh$/)).toHaveLength(2);
+    const compose = fs.readFileSync(path.join(RAIZ, "docker-compose.yml"), "utf8");
+    expect(compose).toMatch(/cuidarteplus-respaldo:/);
+    expect(compose).toMatch(/RESPALDO_RETENCION/);
   });
 
   test("CP-24 V02 · El respaldo con pg_dump (formato custom) se genera", () => {
@@ -64,9 +69,12 @@ describe("CP-24 · Respaldo, restauración y migración de datos", () => {
     expect(restaurado.huellas).toBe(origen.huellas);
   });
 
-  test.failing("CP-24 V06 · Existe una herramienta de migraciones versionadas (INC-34)", () => {
-    const pkg = JSON.parse(fs.readFileSync(path.join(RAIZ, "BACKEND", "package.json"), "utf8"));
-    const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
-    expect(deps.some((d) => /migrate|knex|sequelize|typeorm|prisma|flyway/i.test(d))).toBe(true);
+  test("CP-24 V06 · Existe una herramienta de migraciones versionadas — corregido v2.0 (INC-34)", () => {
+    // Migraciones SQL numeradas, aplicadas por src/migrar.js y registradas en schema_migraciones
+    const migraciones = fs.readdirSync(path.join(RAIZ, "BACKEND", "sql", "migraciones")).filter((f) => /^\d{3}_.+\.sql$/.test(f));
+    expect(migraciones.length).toBeGreaterThanOrEqual(2);
+    expect(fs.existsSync(path.join(RAIZ, "BACKEND", "src", "migrar.js"))).toBe(true);
+    const aplicadas = psql("cuidarteplus", "SELECT string_agg(version, ',' ORDER BY version) FROM schema_migraciones").split(",");
+    expect(aplicadas).toEqual(migraciones.sort());
   });
 });

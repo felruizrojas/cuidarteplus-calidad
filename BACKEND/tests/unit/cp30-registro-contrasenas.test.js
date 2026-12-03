@@ -19,7 +19,7 @@ describe("CP-30 · Registro e inicio de sesión en el backend", () => {
   });
 
   for (const [nombre, clave] of debiles) {
-    test.failing(`CP-30 V · Se rechaza la contraseña ${nombre} (INC-02)`, async () => {
+    test(`CP-30 V · Se rechaza la contraseña ${nombre} — corregido v2.0 (INC-02)`, async () => {
       await expect(backend.registerSchema.isValid({ ...base, password: clave })).resolves.toBe(false);
     });
   }
@@ -45,7 +45,7 @@ describe("CP-30 · Registro en el frontend (mismas reglas)", () => {
   });
 
   for (const [nombre, clave] of debiles) {
-    test.failing(`CP-30 V · Frontend rechaza la contraseña ${nombre} (INC-02)`, async () => {
+    test(`CP-30 V · Frontend rechaza la contraseña ${nombre} — corregido v2.0 (INC-02)`, async () => {
       await expect(frontend.registerUserSchema.isValid({ ...base, contrasena_hash: clave })).resolves.toBe(false);
     });
   }

@@ -60,13 +60,13 @@ describe("validate (src/middleware/validate.js): los tres caminos del portero", 
   });
 
   // Defectos conocidos detectados con caja blanca (ver informe, apartado 5.3)
-  test.failing("INC-03: debe eliminar los campos no declarados antes de llegar a la ruta", async () => {
+  test("INC-03: debe eliminar los campos no declarados antes de llegar a la ruta", async () => {
     const req = { body: { nombre: "Ana", usuario_id: 1 } };
     await validate(schema)(req, crearRespuestaFalsa(), jest.fn());
     expect(req.body.usuario_id).toBeUndefined();
   });
 
-  test.failing("INC-04: ante un error inesperado no debe exponer el mensaje interno", async () => {
+  test("INC-04: ante un error inesperado no debe exponer el mensaje interno", async () => {
     const schemaRoto = { validate: () => Promise.reject(new Error("detalle interno de la BD")) };
     const res = crearRespuestaFalsa();
     await validate(schemaRoto)({ body: {} }, res, jest.fn());
