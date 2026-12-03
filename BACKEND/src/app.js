@@ -94,10 +94,16 @@ app.use(manejadorErrores);
 if (require.main === module) {
   const cluster = require("cluster");
   const procesos = Math.max(1, Number.parseInt(process.env.WEB_CONCURRENCY || "1", 10) || 1);
-  const escuchar = () =>
-    app.listen(config.puerto, () => {
+  const escuchar = () => {
+    const servidor = app.listen(config.puerto, () => {
       console.log(`cuidarteplus API v2.0 escuchando en puerto ${config.puerto} (pid ${process.pid})`);
     });
+    // Las conexiones persistentes con Nginx (keepalive 60 s) deben durar más en Node que en Nginx;
+    // si Node las cerrara antes, Nginx podría usar una conexión ya cerrada y responder 502
+    servidor.keepAliveTimeout = 65000;
+    servidor.headersTimeout = 66000;
+    return servidor;
+  };
 
   if (cluster.isPrimary) {
     const { migrar } = require("./migrar");
