@@ -1,4 +1,4 @@
 CP-15 · 200 usuarios concurrentes (k6)
-  API GET /pacientes: p50=188.5ms p95=287.5ms p99=414.3ms · errores=0.00%
+  API GET /pacientes: p50=110.3ms p95=175.8ms p99=218.2ms · errores=0.00%
   Frontend /login:    errores=0.00%
-  solicitudes totales: 541211 · 8572.6 req/s
+  solicitudes totales: 804699 · 12736.7 req/s
