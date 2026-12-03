@@ -20,6 +20,9 @@ test.describe.serial("CP-26 · Flujo login → Mis Resultados en el navegador", 
 
   test("CP-26 · El flujo login → Mis Resultados se completa", async ({ browserName }, testInfo) => {
     await iniciarSesionComo(page, "paciente");
+    // Se espera a que /home termine sus peticiones: si se navega antes, WebKit informa la petición
+    // cancelada como error de consola ("... due to access control checks"), aunque sea del mismo origen
+    await page.waitForLoadState("networkidle");
     await page.goto("/mis-resultados");
     await expect(page.getByText("Mis Resultados Médicos")).toBeVisible();
     await testInfo.attach(`mis-resultados-${testInfo.project.name}-${browserName}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
